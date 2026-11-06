@@ -2135,15 +2135,15 @@
 
 /* Response Information Popup Modal */
 .infoModalOverlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 999;
-  background-color: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(3px);
+  z-index: 10000;
+  background-color: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--spacing-3);
+  padding: var(--spacing-4);
   animation: fadeIn 0.15s ease-out;
 }
 
@@ -2151,12 +2151,12 @@
   background: var(--color-layer1-bg);
   border: 1px solid var(--color-layer2-border);
   border-radius: 10px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
-  width: 100%;
-  max-width: 620px;
-  max-height: 85%;
+  width: min(650px, 92vw);
+  max-height: 85vh;
+  min-height: 0;
   overflow: hidden;
   animation: slideUp 0.15s ease-out;
 }
@@ -2199,16 +2199,19 @@
 
 .infoModalBody {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  scrollbar-width: thin;
 }
 
 .infoMetaGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 10px;
 }
 
@@ -2343,6 +2346,7 @@
   gap: 10px;
   background: var(--color-layer1-bg);
   border-top: 1px solid var(--color-layer2-border);
+  min-width: 0;
 }
 
 .emptyDebugState {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useAtom, useSetAtom, useStore } from "jotai";
 
 import {
@@ -638,13 +639,18 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
 
   useEffect(() => {
     if (!activeInfoMessage) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setActiveInfoMessage(null);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [activeInfoMessage]);
 
   const handleCopyMessage = (id: string, text: string) => {
@@ -2267,479 +2273,493 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
       </div>
 
       {activeInfoMessage &&
-        (() => {
-          const modelId = activeInfoMessage.debugInfo?.model || model;
-          const modelConfig = AVAILABLE_MODELS.find((m) => m.id === modelId);
-          const modelDisplayName = modelConfig?.name || modelId;
-          const provider =
-            activeInfoMessage.debugInfo?.provider ||
-            (modelConfig?.provider ?? (isClaude ? "anthropic" : "openai"));
-          const providerName =
-            provider === "anthropic" ? "Anthropic" : "OpenAI";
-          const timestamp =
-            activeInfoMessage.timestamp ||
-            (Number(activeInfoMessage.id) > 1000000000
-              ? Number(activeInfoMessage.id)
-              : undefined);
-          const dateSentStr = formatMessageDate(timestamp);
-          const usage = activeInfoMessage.debugInfo?.usage;
-          const durationMs = activeInfoMessage.debugInfo?.durationMs;
+        typeof document !== "undefined" &&
+        createPortal(
+          (() => {
+            const modelId = activeInfoMessage.debugInfo?.model || model;
+            const modelConfig = AVAILABLE_MODELS.find((m) => m.id === modelId);
+            const modelDisplayName = modelConfig?.name || modelId;
+            const provider =
+              activeInfoMessage.debugInfo?.provider ||
+              (modelConfig?.provider ?? (isClaude ? "anthropic" : "openai"));
+            const providerName =
+              provider === "anthropic" ? "Anthropic" : "OpenAI";
+            const timestamp =
+              activeInfoMessage.timestamp ||
+              (Number(activeInfoMessage.id) > 1000000000
+                ? Number(activeInfoMessage.id)
+                : undefined);
+            const dateSentStr = formatMessageDate(timestamp);
+            const usage = activeInfoMessage.debugInfo?.usage;
+            const durationMs = activeInfoMessage.debugInfo?.durationMs;
 
-          return (
-            <div
-              className={styles.infoModalOverlay}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="message-info-title"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) {
-                  setActiveInfoMessage(null);
-                }
-              }}
-            >
-              <div className={styles.infoModalDialog}>
-                <div className={styles.infoModalHeader}>
-                  <div className={styles.infoModalTitle}>
-                    <InfoIcon width="1.1em" height="1.1em" aria-hidden />
-                    <span id="message-info-title">Message Information</span>
+            return (
+              <div
+                className={styles.infoModalOverlay}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="message-info-title"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) {
+                    setActiveInfoMessage(null);
+                  }
+                }}
+              >
+                <div className={styles.infoModalDialog}>
+                  <div className={styles.infoModalHeader}>
+                    <div className={styles.infoModalTitle}>
+                      <InfoIcon width="1.1em" height="1.1em" aria-hidden />
+                      <span id="message-info-title">Message Information</span>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.infoModalCloseBtn}
+                      onClick={() => setActiveInfoMessage(null)}
+                      aria-label="Close message information dialog"
+                      title="Close"
+                    >
+                      <CrossIcon width="0.85em" height="0.85em" aria-hidden />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className={styles.infoModalCloseBtn}
-                    onClick={() => setActiveInfoMessage(null)}
-                    aria-label="Close message information dialog"
-                    title="Close"
-                  >
-                    <CrossIcon width="0.85em" height="0.85em" aria-hidden />
-                  </button>
-                </div>
 
-                <div className={styles.infoModalBody}>
-                  <div className={styles.infoMetaGrid}>
-                    <div className={styles.infoMetaCard}>
-                      <div className={styles.infoMetaLabel}>Model Used</div>
-                      <div className={styles.infoMetaValue}>
-                        <span>{modelDisplayName}</span>
-                        {modelId !== modelDisplayName && (
-                          <span className={styles.infoSubtext}>
-                            {" "}
-                            ({modelId})
+                  <div className={styles.infoModalBody}>
+                    <div className={styles.infoMetaGrid}>
+                      <div className={styles.infoMetaCard}>
+                        <div className={styles.infoMetaLabel}>Model Used</div>
+                        <div className={styles.infoMetaValue}>
+                          <span>{modelDisplayName}</span>
+                          {modelId !== modelDisplayName && (
+                            <span className={styles.infoSubtext}>
+                              {" "}
+                              ({modelId})
+                            </span>
+                          )}
+                          <span className={styles.debugBadge}>
+                            {providerName}
                           </span>
-                        )}
-                        <span className={styles.debugBadge}>
-                          {providerName}
-                        </span>
+                        </div>
                       </div>
+
+                      <div className={styles.infoMetaCard}>
+                        <div className={styles.infoMetaLabel}>Date Sent</div>
+                        <div className={styles.infoMetaValue}>
+                          <span>{dateSentStr}</span>
+                        </div>
+                      </div>
+
+                      {durationMs !== undefined && (
+                        <div className={styles.infoMetaCard}>
+                          <div className={styles.infoMetaLabel}>
+                            Duration / Latency
+                          </div>
+                          <div className={styles.infoMetaValue}>
+                            <span>{(durationMs / 1000).toFixed(2)}s</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {activeInfoMessage.debugInfo && (
+                        <div className={styles.infoMetaCard}>
+                          <div className={styles.infoMetaLabel}>
+                            Execution Rounds
+                          </div>
+                          <div className={styles.infoMetaValue}>
+                            <span>
+                              {activeInfoMessage.debugInfo.totalTurns}{" "}
+                              {activeInfoMessage.debugInfo.totalTurns === 1
+                                ? "round"
+                                : "rounds"}
+                              , {activeInfoMessage.debugInfo.totalSteps}{" "}
+                              {activeInfoMessage.debugInfo.totalSteps === 1
+                                ? "action"
+                                : "actions"}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
-                    <div className={styles.infoMetaCard}>
-                      <div className={styles.infoMetaLabel}>Date Sent</div>
-                      <div className={styles.infoMetaValue}>
-                        <span>{dateSentStr}</span>
-                      </div>
+                    <div className={styles.tokenUsageSection}>
+                      <div className={styles.tokenUsageTitle}>Token Usage</div>
+                      {usage ? (
+                        <div className={styles.tokenGrid}>
+                          <div className={styles.tokenCard}>
+                            <div className={styles.tokenCardValue}>
+                              {usage.promptTokens.toLocaleString()}
+                            </div>
+                            <div className={styles.tokenCardLabel}>
+                              Prompt Tokens
+                            </div>
+                          </div>
+                          <div className={styles.tokenCard}>
+                            <div className={styles.tokenCardValue}>
+                              {usage.completionTokens.toLocaleString()}
+                            </div>
+                            <div className={styles.tokenCardLabel}>
+                              Completion Tokens
+                            </div>
+                          </div>
+                          <div className={styles.tokenCard}>
+                            <div className={styles.tokenCardValue}>
+                              {usage.totalTokens.toLocaleString()}
+                            </div>
+                            <div className={styles.tokenCardLabel}>
+                              Total Tokens
+                            </div>
+                          </div>
+                          {usage.cachedTokens !== undefined &&
+                            usage.cachedTokens > 0 && (
+                              <div className={styles.tokenCard}>
+                                <div className={styles.tokenCardValue}>
+                                  {usage.cachedTokens.toLocaleString()}
+                                </div>
+                                <div className={styles.tokenCardLabel}>
+                                  Cached Tokens
+                                </div>
+                              </div>
+                            )}
+                        </div>
+                      ) : (
+                        <div className={styles.tokenNotReported}>
+                          Token metrics were not reported by the model provider
+                          for this response.
+                        </div>
+                      )}
                     </div>
 
-                    {durationMs !== undefined && (
-                      <div className={styles.infoMetaCard}>
-                        <div className={styles.infoMetaLabel}>
-                          Duration / Latency
+                    <details
+                      className={styles.modalDebugDropdown}
+                      open={showDebugDetails}
+                    >
+                      <summary className={styles.modalDebugSummary}>
+                        <div className={styles.modalDebugSummaryLeft}>
+                          <ChevronDownIcon
+                            className={styles.modalDebugChevron}
+                            width="0.9em"
+                            height="0.9em"
+                            aria-hidden
+                          />
+                          <span className={styles.debugSummaryTitle}>
+                            Debug & Execution Details
+                          </span>
                         </div>
-                        <div className={styles.infoMetaValue}>
-                          <span>{(durationMs / 1000).toFixed(2)}s</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {activeInfoMessage.debugInfo && (
-                      <div className={styles.infoMetaCard}>
-                        <div className={styles.infoMetaLabel}>
-                          Execution Rounds
-                        </div>
-                        <div className={styles.infoMetaValue}>
-                          <span>
-                            {activeInfoMessage.debugInfo.totalTurns}{" "}
-                            {activeInfoMessage.debugInfo.totalTurns === 1
+                        {activeInfoMessage.debugInfo?.turns && (
+                          <span className={styles.debugBadge}>
+                            {activeInfoMessage.debugInfo.turns.length}{" "}
+                            {activeInfoMessage.debugInfo.turns.length === 1
                               ? "round"
                               : "rounds"}
-                            , {activeInfoMessage.debugInfo.totalSteps}{" "}
-                            {activeInfoMessage.debugInfo.totalSteps === 1
-                              ? "action"
-                              : "actions"}
                           </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                        )}
+                      </summary>
 
-                  <div className={styles.tokenUsageSection}>
-                    <div className={styles.tokenUsageTitle}>Token Usage</div>
-                    {usage ? (
-                      <div className={styles.tokenGrid}>
-                        <div className={styles.tokenCard}>
-                          <div className={styles.tokenCardValue}>
-                            {usage.promptTokens.toLocaleString()}
-                          </div>
-                          <div className={styles.tokenCardLabel}>
-                            Prompt Tokens
-                          </div>
-                        </div>
-                        <div className={styles.tokenCard}>
-                          <div className={styles.tokenCardValue}>
-                            {usage.completionTokens.toLocaleString()}
-                          </div>
-                          <div className={styles.tokenCardLabel}>
-                            Completion Tokens
-                          </div>
-                        </div>
-                        <div className={styles.tokenCard}>
-                          <div className={styles.tokenCardValue}>
-                            {usage.totalTokens.toLocaleString()}
-                          </div>
-                          <div className={styles.tokenCardLabel}>
-                            Total Tokens
-                          </div>
-                        </div>
-                        {usage.cachedTokens !== undefined &&
-                          usage.cachedTokens > 0 && (
-                            <div className={styles.tokenCard}>
-                              <div className={styles.tokenCardValue}>
-                                {usage.cachedTokens.toLocaleString()}
-                              </div>
-                              <div className={styles.tokenCardLabel}>
-                                Cached Tokens
-                              </div>
-                            </div>
-                          )}
-                      </div>
-                    ) : (
-                      <div className={styles.tokenNotReported}>
-                        Token metrics were not reported by the model provider
-                        for this response.
-                      </div>
-                    )}
-                  </div>
+                      <div className={styles.modalDebugContent}>
+                        {activeInfoMessage.debugInfo ? (
+                          <>
+                            <details className={styles.debugSubDetails} open>
+                              <summary className={styles.debugSubSummary}>
+                                <span>Assembled System Prompt & Context</span>
+                                <button
+                                  type="button"
+                                  className={styles.debugCopyBtn}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCopySnippet(
+                                      "prompt",
+                                      activeInfoMessage.debugInfo!.systemPrompt,
+                                    );
+                                  }}
+                                >
+                                  {copiedInfoSnippet === "prompt"
+                                    ? "Copied"
+                                    : "Copy Prompt"}
+                                </button>
+                              </summary>
+                              <pre className={styles.debugCodeBlock}>
+                                {activeInfoMessage.debugInfo.systemPrompt}
+                              </pre>
+                            </details>
 
-                  <details
-                    className={styles.modalDebugDropdown}
-                    open={showDebugDetails}
-                  >
-                    <summary className={styles.modalDebugSummary}>
-                      <div className={styles.modalDebugSummaryLeft}>
-                        <ChevronDownIcon
-                          className={styles.modalDebugChevron}
-                          width="0.9em"
-                          height="0.9em"
-                          aria-hidden
-                        />
-                        <span className={styles.debugSummaryTitle}>
-                          Debug & Execution Details
-                        </span>
-                      </div>
-                      {activeInfoMessage.debugInfo?.turns && (
-                        <span className={styles.debugBadge}>
-                          {activeInfoMessage.debugInfo.turns.length}{" "}
-                          {activeInfoMessage.debugInfo.turns.length === 1
-                            ? "round"
-                            : "rounds"}
-                        </span>
-                      )}
-                    </summary>
-
-                    <div className={styles.modalDebugContent}>
-                      {activeInfoMessage.debugInfo ? (
-                        <>
-                          <details className={styles.debugSubDetails} open>
-                            <summary className={styles.debugSubSummary}>
-                              <span>Assembled System Prompt & Context</span>
-                              <button
-                                type="button"
-                                className={styles.debugCopyBtn}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCopySnippet(
-                                    "prompt",
-                                    activeInfoMessage.debugInfo!.systemPrompt,
-                                  );
-                                }}
-                              >
-                                {copiedInfoSnippet === "prompt"
-                                  ? "Copied"
-                                  : "Copy Prompt"}
-                              </button>
-                            </summary>
-                            <pre className={styles.debugCodeBlock}>
-                              {activeInfoMessage.debugInfo.systemPrompt}
-                            </pre>
-                          </details>
-
-                          {activeInfoMessage.debugInfo.turns &&
-                            activeInfoMessage.debugInfo.turns.length > 0 && (
-                              <details className={styles.debugSubDetails} open>
-                                <summary className={styles.debugSubSummary}>
-                                  <span>
-                                    Multi-Turn Execution Log (
-                                    {activeInfoMessage.debugInfo.turns.length}{" "}
-                                    rounds)
-                                  </span>
-                                </summary>
-                                <div className={styles.turnList}>
-                                  {activeInfoMessage.debugInfo.turns.map(
-                                    (turn) => (
-                                      <div
-                                        key={turn.turn}
-                                        className={styles.turnCard}
-                                      >
-                                        <div className={styles.turnHeader}>
-                                          <span className={styles.stepBadge}>
-                                            Round {turn.turn}
-                                          </span>
-                                          {turn.usage && (
-                                            <span className={styles.debugBadge}>
-                                              {turn.usage.totalTokens.toLocaleString()}{" "}
-                                              tokens
+                            {activeInfoMessage.debugInfo.turns &&
+                              activeInfoMessage.debugInfo.turns.length > 0 && (
+                                <details
+                                  className={styles.debugSubDetails}
+                                  open
+                                >
+                                  <summary className={styles.debugSubSummary}>
+                                    <span>
+                                      Multi-Turn Execution Log (
+                                      {activeInfoMessage.debugInfo.turns.length}{" "}
+                                      rounds)
+                                    </span>
+                                  </summary>
+                                  <div className={styles.turnList}>
+                                    {activeInfoMessage.debugInfo.turns.map(
+                                      (turn) => (
+                                        <div
+                                          key={turn.turn}
+                                          className={styles.turnCard}
+                                        >
+                                          <div className={styles.turnHeader}>
+                                            <span className={styles.stepBadge}>
+                                              Round {turn.turn}
                                             </span>
-                                          )}
-                                          <span
-                                            className={styles.turnSummaryText}
-                                          >
-                                            {turn.modelResponse.toolCalls
-                                              .length > 0
-                                              ? `${turn.modelResponse.toolCalls.length} tool call(s) requested`
-                                              : "Direct text response"}
-                                          </span>
-                                        </div>
-                                        {turn.modelResponse.text && (
-                                          <div className={styles.turnSection}>
-                                            <div
-                                              className={
-                                                styles.turnSectionLabel
-                                              }
-                                            >
-                                              Model Output:
-                                            </div>
-                                            <div
-                                              className={styles.turnSectionText}
-                                            >
-                                              {turn.modelResponse.text}
-                                            </div>
-                                          </div>
-                                        )}
-                                        {turn.modelResponse.toolCalls.length >
-                                          0 && (
-                                          <div className={styles.turnSection}>
-                                            <div
-                                              className={
-                                                styles.turnSectionLabel
-                                              }
-                                            >
-                                              Requested Tool Invocations:
-                                            </div>
-                                            {turn.modelResponse.toolCalls.map(
-                                              (call) => (
-                                                <div
-                                                  key={call.id}
-                                                  className={
-                                                    styles.toolCallItem
-                                                  }
-                                                >
-                                                  <div
-                                                    className={
-                                                      styles.toolCallName
-                                                    }
-                                                  >
-                                                    <code>{call.name}</code>{" "}
-                                                    <span
-                                                      className={
-                                                        styles.toolCallId
-                                                      }
-                                                    >
-                                                      ({call.id})
-                                                    </span>
-                                                  </div>
-                                                  <pre
-                                                    className={
-                                                      styles.debugCodeBlock
-                                                    }
-                                                  >
-                                                    {JSON.stringify(
-                                                      call.arguments,
-                                                      null,
-                                                      2,
-                                                    )}
-                                                  </pre>
-                                                </div>
-                                              ),
+                                            {turn.usage && (
+                                              <span
+                                                className={styles.debugBadge}
+                                              >
+                                                {turn.usage.totalTokens.toLocaleString()}{" "}
+                                                tokens
+                                              </span>
                                             )}
+                                            <span
+                                              className={styles.turnSummaryText}
+                                            >
+                                              {turn.modelResponse.toolCalls
+                                                .length > 0
+                                                ? `${turn.modelResponse.toolCalls.length} tool call(s) requested`
+                                                : "Direct text response"}
+                                            </span>
                                           </div>
-                                        )}
-                                        {turn.toolExecutions &&
-                                          turn.toolExecutions.length > 0 && (
+                                          {turn.modelResponse.text && (
                                             <div className={styles.turnSection}>
                                               <div
                                                 className={
                                                   styles.turnSectionLabel
                                                 }
                                               >
-                                                Tool Execution Observations:
+                                                Model Output:
                                               </div>
-                                              {turn.toolExecutions.map(
-                                                (exec) => (
+                                              <div
+                                                className={
+                                                  styles.turnSectionText
+                                                }
+                                              >
+                                                {turn.modelResponse.text}
+                                              </div>
+                                            </div>
+                                          )}
+                                          {turn.modelResponse.toolCalls.length >
+                                            0 && (
+                                            <div className={styles.turnSection}>
+                                              <div
+                                                className={
+                                                  styles.turnSectionLabel
+                                                }
+                                              >
+                                                Requested Tool Invocations:
+                                              </div>
+                                              {turn.modelResponse.toolCalls.map(
+                                                (call) => (
                                                   <div
-                                                    key={exec.id}
+                                                    key={call.id}
                                                     className={
-                                                      styles.toolExecItem
+                                                      styles.toolCallItem
                                                     }
                                                   >
                                                     <div
                                                       className={
-                                                        styles.toolExecHeader
+                                                        styles.toolCallName
                                                       }
                                                     >
-                                                      <code>{exec.name}</code>{" "}
+                                                      <code>{call.name}</code>{" "}
                                                       <span
                                                         className={
-                                                          exec.result
-                                                            .success !== false
-                                                            ? styles.toolSuccess
-                                                            : styles.toolFailure
+                                                          styles.toolCallId
                                                         }
                                                       >
-                                                        {exec.result.success !==
-                                                        false
-                                                          ? "✓ Success"
-                                                          : "✕ Failed"}
+                                                        ({call.id})
                                                       </span>
                                                     </div>
-                                                    {exec.description && (
-                                                      <div
-                                                        className={
-                                                          styles.toolExecDesc
-                                                        }
-                                                      >
-                                                        {exec.description}
-                                                      </div>
-                                                    )}
-                                                    <div
+                                                    <pre
                                                       className={
-                                                        styles.toolExecMessage
+                                                        styles.debugCodeBlock
                                                       }
                                                     >
-                                                      {exec.result.message}
-                                                    </div>
-                                                    {exec.result.data !==
-                                                      undefined && (
-                                                      <pre
-                                                        className={
-                                                          styles.debugCodeBlock
-                                                        }
-                                                      >
-                                                        {JSON.stringify(
-                                                          exec.result.data,
-                                                          null,
-                                                          2,
-                                                        )}
-                                                      </pre>
-                                                    )}
-                                                    {exec.result.error && (
-                                                      <div
-                                                        className={
-                                                          styles.toolExecError
-                                                        }
-                                                      >
-                                                        {exec.result.error}
-                                                      </div>
-                                                    )}
+                                                      {JSON.stringify(
+                                                        call.arguments,
+                                                        null,
+                                                        2,
+                                                      )}
+                                                    </pre>
                                                   </div>
                                                 ),
                                               )}
                                             </div>
                                           )}
-                                      </div>
-                                    ),
-                                  )}
-                                </div>
-                              </details>
-                            )}
+                                          {turn.toolExecutions &&
+                                            turn.toolExecutions.length > 0 && (
+                                              <div
+                                                className={styles.turnSection}
+                                              >
+                                                <div
+                                                  className={
+                                                    styles.turnSectionLabel
+                                                  }
+                                                >
+                                                  Tool Execution Observations:
+                                                </div>
+                                                {turn.toolExecutions.map(
+                                                  (exec) => (
+                                                    <div
+                                                      key={exec.id}
+                                                      className={
+                                                        styles.toolExecItem
+                                                      }
+                                                    >
+                                                      <div
+                                                        className={
+                                                          styles.toolExecHeader
+                                                        }
+                                                      >
+                                                        <code>{exec.name}</code>{" "}
+                                                        <span
+                                                          className={
+                                                            exec.result
+                                                              .success !== false
+                                                              ? styles.toolSuccess
+                                                              : styles.toolFailure
+                                                          }
+                                                        >
+                                                          {exec.result
+                                                            .success !== false
+                                                            ? "✓ Success"
+                                                            : "✕ Failed"}
+                                                        </span>
+                                                      </div>
+                                                      {exec.description && (
+                                                        <div
+                                                          className={
+                                                            styles.toolExecDesc
+                                                          }
+                                                        >
+                                                          {exec.description}
+                                                        </div>
+                                                      )}
+                                                      <div
+                                                        className={
+                                                          styles.toolExecMessage
+                                                        }
+                                                      >
+                                                        {exec.result.message}
+                                                      </div>
+                                                      {exec.result.data !==
+                                                        undefined && (
+                                                        <pre
+                                                          className={
+                                                            styles.debugCodeBlock
+                                                          }
+                                                        >
+                                                          {JSON.stringify(
+                                                            exec.result.data,
+                                                            null,
+                                                            2,
+                                                          )}
+                                                        </pre>
+                                                      )}
+                                                      {exec.result.error && (
+                                                        <div
+                                                          className={
+                                                            styles.toolExecError
+                                                          }
+                                                        >
+                                                          {exec.result.error}
+                                                        </div>
+                                                      )}
+                                                    </div>
+                                                  ),
+                                                )}
+                                              </div>
+                                            )}
+                                        </div>
+                                      ),
+                                    )}
+                                  </div>
+                                </details>
+                              )}
 
-                          {activeInfoMessage.debugInfo.initialMessages &&
-                            activeInfoMessage.debugInfo.initialMessages.length >
-                              0 && (
-                              <details className={styles.debugSubDetails}>
-                                <summary className={styles.debugSubSummary}>
-                                  <span>
-                                    Initial Conversation Input (
-                                    {
+                            {activeInfoMessage.debugInfo.initialMessages &&
+                              activeInfoMessage.debugInfo.initialMessages
+                                .length > 0 && (
+                                <details className={styles.debugSubDetails}>
+                                  <summary className={styles.debugSubSummary}>
+                                    <span>
+                                      Initial Conversation Input (
+                                      {
+                                        activeInfoMessage.debugInfo
+                                          .initialMessages.length
+                                      }{" "}
+                                      messages)
+                                    </span>
+                                  </summary>
+                                  <pre className={styles.debugCodeBlock}>
+                                    {JSON.stringify(
                                       activeInfoMessage.debugInfo
-                                        .initialMessages.length
-                                    }{" "}
-                                    messages)
-                                  </span>
-                                </summary>
-                                <pre className={styles.debugCodeBlock}>
-                                  {JSON.stringify(
-                                    activeInfoMessage.debugInfo.initialMessages,
-                                    null,
-                                    2,
-                                  )}
-                                </pre>
-                              </details>
-                            )}
-
-                          <details className={styles.debugSubDetails}>
-                            <summary className={styles.debugSubSummary}>
-                              <span>Raw Diagnostics JSON</span>
-                              <button
-                                type="button"
-                                className={styles.debugCopyBtn}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCopySnippet(
-                                    "json",
-                                    JSON.stringify(
-                                      activeInfoMessage.debugInfo,
+                                        .initialMessages,
                                       null,
                                       2,
-                                    ),
-                                  );
-                                }}
-                              >
-                                {copiedInfoSnippet === "json"
-                                  ? "Copied"
-                                  : "Copy JSON"}
-                              </button>
-                            </summary>
-                            <pre className={styles.debugCodeBlock}>
-                              {JSON.stringify(
-                                activeInfoMessage.debugInfo,
-                                null,
-                                2,
+                                    )}
+                                  </pre>
+                                </details>
                               )}
-                            </pre>
-                          </details>
-                        </>
-                      ) : (
-                        <div className={styles.emptyDebugState}>
-                          Standard assistant response. Detailed execution logs
-                          are recorded during multi-turn simulation actions.
-                        </div>
-                      )}
-                    </div>
-                  </details>
-                </div>
 
-                <div className={styles.infoModalFooter}>
-                  <button
-                    type="button"
-                    className={styles.infoModalDismissBtn}
-                    onClick={() => setActiveInfoMessage(null)}
-                  >
-                    Close
-                  </button>
+                            <details className={styles.debugSubDetails}>
+                              <summary className={styles.debugSubSummary}>
+                                <span>Raw Diagnostics JSON</span>
+                                <button
+                                  type="button"
+                                  className={styles.debugCopyBtn}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCopySnippet(
+                                      "json",
+                                      JSON.stringify(
+                                        activeInfoMessage.debugInfo,
+                                        null,
+                                        2,
+                                      ),
+                                    );
+                                  }}
+                                >
+                                  {copiedInfoSnippet === "json"
+                                    ? "Copied"
+                                    : "Copy JSON"}
+                                </button>
+                              </summary>
+                              <pre className={styles.debugCodeBlock}>
+                                {JSON.stringify(
+                                  activeInfoMessage.debugInfo,
+                                  null,
+                                  2,
+                                )}
+                              </pre>
+                            </details>
+                          </>
+                        ) : (
+                          <div className={styles.emptyDebugState}>
+                            Standard assistant response. Detailed execution logs
+                            are recorded during multi-turn simulation actions.
+                          </div>
+                        )}
+                      </div>
+                    </details>
+                  </div>
+
+                  <div className={styles.infoModalFooter}>
+                    <button
+                      type="button"
+                      className={styles.infoModalDismissBtn}
+                      onClick={() => setActiveInfoMessage(null)}
+                    >
+                      Close
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })(),
+          document.body,
+        )}
     </div>
   );
 };
