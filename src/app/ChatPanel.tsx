@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtom, useSetAtom, useStore } from "jotai";
 import clsx from "clsx";
+import ReactMarkdown from "react-markdown";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 
 import {
   chatHistoryAtom,
@@ -17,20 +22,37 @@ import {
   type ChatConversation,
 } from "@/globals/chat";
 import styles from "./ChatPanel.module.css";
+import PanelTitle from "../components/PanelTitle";
+import PulseLoader from "../components/PulseLoader";
+import { Tooltip } from "@/components/Tooltip";
+import IconButton from "@/components/IconButton";
+import Select from "@/components/input/Select";
+
+import SettingsIcon from "@/assets/icons/SettingsIcon.svg?react";
+import PlusIcon from "@/assets/icons/PlusIcon.svg?react";
+import CheckIcon from "@/assets/icons/CheckIcon.svg?react";
+import SendIcon from "@/assets/icons/SendIcon.svg?react";
+import DownloadIcon from "@/assets/icons/DownloadIcon.svg?react";
+import UploadIcon from "@/assets/icons/UploadIcon.svg?react";
+import PencilIcon from "@/assets/icons/PencilIcon.svg?react";
+import CrossIcon from "@/assets/icons/CrossIcon.svg?react";
+import RobotIcon from "@/assets/icons/RobotIcon.svg?react";
+import ChevronDownIcon from "@/assets/icons/ChevronDownIcon.svg?react";
+
 import { getJotaiToolContext } from "@/features/chat/harness";
 
 import {
   type Message,
   ChatSettings,
   ChatEntryPage,
+  PastConversationCard,
+  ToolActionList,
+  CommittedActionsList,
+  ConfirmationCard,
+  CodeBlock,
+  MathEquation,
+  MessageToolbar,
   MessageInfoModal,
-  DeleteConversationDialog,
-  ChatHeader,
-  ConversationTitleBar,
-  ChatStartupView,
-  NewChatGreeting,
-  ChatInputRow,
-  ChatMessageList,
   useChatScroll,
   useChatEngine,
   exportConversation,
@@ -43,7 +65,10 @@ export interface ChatPanelProps {
 
 const ChatPanel = ({ visible }: ChatPanelProps) => {
   const [input, setInput] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const [renameInput, setRenameInput] = useState<string | null>(null);
 
   const [openAiApiKey, setOpenAiApiKey] = useAtom(openAiApiKeyAtom);
   const [claudeApiKey, setClaudeApiKey] = useAtom(claudeApiKeyAtom);
@@ -171,6 +196,9 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     setMessages([]);
     setActiveConversation(null);
     resetScroll();
+    setTimeout(() => {
+      inputRef.current?.focus();
+    }, 0);
   };
 
   const handleBackToStartup = () => {
@@ -199,12 +227,25 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     setActiveConversation(conv);
   };
 
-  const handleRenameConversation = (newTitle: string) => {
-    if (activeConversation) {
-      upsertActiveConversation({
-        messages: activeConversation.messages,
-        title: newTitle,
-      });
+  const confirmRename = () => {
+    const inputEl = renameInputRef.current;
+    if (inputEl && activeConversation) {
+      const trimmed = inputEl.value.trim();
+      if (trimmed) {
+        upsertActiveConversation({
+          messages: activeConversation.messages,
+          title: trimmed,
+        });
+      }
+      inputEl.blur();
+    }
+  };
+
+  const handleRenameKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      (e.target as HTMLInputElement).blur();
+    } else if (e.key === "Enter") {
+      confirmRename();
     }
   };
 
@@ -238,7 +279,77 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
   const handleSendMessage = () => {
     void sendMessage(input, () => {
       setInput("");
+      if (inputRef.current) inputRef.current.style.height = "";
     });
+  };
+
+  useEffect(() => {
+    const ta = inputRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+
+    const computedStyle = window.getComputedStyle(ta);
+    const maxHeightStr = computedStyle.maxHeight || "0px";
+    const maxHeight = parseFloat(maxHeightStr.replace("px", "")) || Infinity;
+
+    const newHeight = Math.min(ta.scrollHeight, maxHeight);
+    ta.style.height = `${newHeight}px`;
+    ta.style.overflow = ta.scrollHeight > maxHeight ? "auto" : "hidden";
+  }, [input]);
+
+  const renderInputRow = (isCentered = false) => {
+    const isKeyMissing = isClaude ? !claudeApiKey : !openAiApiKey;
+    return (
+      <div
+        className={clsx(styles.inputRow, isCentered && styles.inputRowCentered)}
+      >
+        <div className={styles.inputColumn}>
+          <div className={styles.inputWrapper}>
+            {isKeyMissing && (
+              <div className={styles.overlay} aria-hidden="true">
+                <div className={styles.overlayContent}>
+                  <div>
+                    Please enter {isClaude ? "a Claude" : "an OpenAI"} API key
+                    in settings
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <textarea
+              ref={inputRef}
+              className={styles.input}
+              placeholder="Type a message..."
+              aria-label="Message input"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={waitingForReply || isKeyMissing}
+            />
+          </div>
+          <div className={styles.inputToolbar}>
+            <Select
+              name="Model"
+              value={model}
+              onChange={setModel}
+              options={Object.fromEntries(
+                AVAILABLE_MODELS.map((m) => [m.name, m.id]),
+              )}
+              className={styles.modelSelector}
+              aria-label="Select Model"
+            />
+            <button
+              id="chat-enter-button"
+              className={styles.sendButton}
+              aria-label="Send message"
+              onClick={handleSendMessage}
+              disabled={waitingForReply || isKeyMissing || !input.trim()}
+            >
+              <SendIcon width="1em" height="1em" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -246,23 +357,76 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
       className={clsx(styles.panel, !visible && styles.panelHidden)}
       aria-hidden={!visible ? "true" : undefined}
     >
-      <ChatHeader
-        hasActiveConversation={Boolean(activeConversation)}
-        waitingForReply={waitingForReply}
-        showSettings={showSettings}
-        onExport={handleExport}
-        onImportClick={() => fileInputRef.current?.click()}
-        onToggleSettings={() => setShowSettings((show) => !show)}
-        fileInputRef={fileInputRef}
-        onImportChange={handleImport}
-      />
+      <div className={styles.titleRow}>
+        <PanelTitle title="Chat" />
+        <div>
+          <button
+            className={styles.titleButton}
+            aria-label="Export Conversation"
+            onClick={handleExport}
+            disabled={!activeConversation || waitingForReply}
+          >
+            <Tooltip text="Export Conversation">
+              <DownloadIcon height="0.75em" width="0.75em" />
+            </Tooltip>
+          </button>
+          <button
+            className={styles.titleButton}
+            aria-label="Import Conversation"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={waitingForReply}
+          >
+            <Tooltip text="Import Conversation">
+              <UploadIcon height="0.75em" width="0.75em" />
+            </Tooltip>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json"
+            style={{ display: "none" }}
+            onChange={handleImport}
+            aria-label="Import conversation file"
+          />
+          <button
+            className={clsx(
+              styles.titleButton,
+              showSettings && styles.titleButtonActive,
+            )}
+            aria-expanded={showSettings}
+            aria-label="Chat Settings"
+            onClick={() => setShowSettings((show) => !show)}
+          >
+            <Tooltip text={showSettings ? "Close Settings" : "Chat Settings"}>
+              <SettingsIcon height="0.75em" width="0.75em" />
+            </Tooltip>
+          </button>
+        </div>
+      </div>
 
       {conversationToDelete && (
-        <DeleteConversationDialog
-          title={conversationToDelete.title}
-          onConfirm={handleDeleteConversation}
-          onCancel={() => setConversationToDelete(null)}
-        />
+        <div className={styles.confirmOverlay}>
+          <div className={styles.confirmDialog}>
+            <p>
+              Are you sure you want to delete &quot;
+              {conversationToDelete.title || "this conversation"}&quot;?
+            </p>
+            <div className={styles.confirmActions}>
+              <button
+                className={styles.dangerButton}
+                onClick={handleDeleteConversation}
+              >
+                Delete
+              </button>
+              <button
+                className={styles.secondaryButton}
+                onClick={() => setConversationToDelete(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <div className={styles.chatBox} role="region" aria-label="Chat panel">
@@ -282,12 +446,79 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
         ) : (
           <div className={styles.chatContent}>
             {viewMode === "chat" && (
-              <ConversationTitleBar
-                title={activeConversation?.title}
-                hasActiveConversation={Boolean(activeConversation)}
-                onBack={handleBackToStartup}
-                onRename={handleRenameConversation}
-              />
+              <div className={styles.conversationTitleBar}>
+                <button
+                  type="button"
+                  className={styles.backButton}
+                  onClick={handleBackToStartup}
+                  aria-label="Back to conversations"
+                  title="Back to conversations"
+                >
+                  <ChevronDownIcon
+                    width="0.85em"
+                    height="0.85em"
+                    style={{ transform: "rotate(90deg)" }}
+                    aria-hidden
+                  />
+                  <span>All Chats</span>
+                </button>
+
+                <div className={styles.conversationTitleDivider} />
+
+                {renameInput === null ? (
+                  <button
+                    type="button"
+                    className={styles.conversationTitleTrigger}
+                    onClick={() => {
+                      if (activeConversation) {
+                        setRenameInput(activeConversation.title ?? "");
+                      }
+                    }}
+                    disabled={!activeConversation}
+                  >
+                    <span className={styles.conversationTitleText}>
+                      {activeConversation?.title || "New Conversation"}
+                    </span>
+                    {activeConversation && (
+                      <PencilIcon
+                        className={styles.conversationTitlePencil}
+                        width="0.85em"
+                        height="0.85em"
+                      />
+                    )}
+                  </button>
+                ) : (
+                  <div className={styles.conversationTitleInputContainer}>
+                    <input
+                      ref={renameInputRef}
+                      type="text"
+                      placeholder="Conversation name"
+                      className={styles.conversationTitleInput}
+                      autoFocus
+                      autoComplete="off"
+                      value={renameInput}
+                      onFocus={(e) => e.target.select()}
+                      onBlur={() => setRenameInput(null)}
+                      onChange={(e) => setRenameInput(e.target.value)}
+                      onKeyDown={handleRenameKeyDown}
+                    />
+                    <IconButton
+                      label="Confirm"
+                      onClick={confirmRename}
+                      onPointerDown={(e) => e.preventDefault()}
+                    >
+                      <CheckIcon width="1em" height="1em" />
+                    </IconButton>
+                    <IconButton
+                      label="Cancel"
+                      onClick={() => setRenameInput(null)}
+                      onPointerDown={(e) => e.preventDefault()}
+                    >
+                      <CrossIcon width="1em" height="1em" />
+                    </IconButton>
+                  </div>
+                )}
+              </div>
             )}
 
             {viewMode === "startup" ? (
@@ -305,60 +536,202 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
                   onScroll={handleScroll}
                 />
               ) : (
-                <ChatStartupView
-                  chatHistory={chatHistory}
-                  waitingForReply={waitingForReply}
-                  onNewChat={handleOpenNewChatPage}
-                  onSelectConversation={handleSelectConversation}
-                  onDeleteConversation={(conv) => setConversationToDelete(conv)}
-                  scrollRef={messagesRef}
+                <div
+                  className={styles.messages}
+                  ref={messagesRef}
                   onScroll={handleScroll}
-                />
+                  data-testid="chat-messages-container"
+                >
+                  <div className={styles.emptyChatContainer}>
+                    <button
+                      type="button"
+                      className={styles.newChatOption}
+                      onClick={handleOpenNewChatPage}
+                      disabled={waitingForReply}
+                      aria-label="Start new conversation"
+                    >
+                      <div className={styles.newChatIconContainer}>
+                        <PlusIcon width="1.1em" height="1.1em" aria-hidden />
+                      </div>
+                      <div className={styles.newChatTextContainer}>
+                        <span className={styles.newChatTitle}>
+                          New Conversation
+                        </span>
+                        <span className={styles.newChatSubtitle}>
+                          Start a fresh chat with the assistant
+                        </span>
+                      </div>
+                    </button>
+
+                    <div className={styles.pastConversationsSection}>
+                      <div className={styles.pastConversationsHeader}>
+                        <span className={styles.pastConversationsTitle}>
+                          Past Conversations
+                        </span>
+                        {chatHistory.length > 0 && (
+                          <span className={styles.pastConversationsCount}>
+                            {chatHistory.length}
+                          </span>
+                        )}
+                      </div>
+
+                      {chatHistory.length === 0 ? (
+                        <div className={styles.emptyHistoryPlaceholder}>
+                          <span className={styles.emptyHistoryTitle}>
+                            No past conversations yet
+                          </span>
+                          <span className={styles.emptyHistoryHint}>
+                            Click New Conversation above to start a chat.
+                          </span>
+                        </div>
+                      ) : (
+                        <div className={styles.pastConversationsList}>
+                          {chatHistory
+                            .slice()
+                            .reverse()
+                            .map((conv) => (
+                              <PastConversationCard
+                                key={conv.id}
+                                conv={conv}
+                                onSelect={() => handleSelectConversation(conv)}
+                                onDelete={() => setConversationToDelete(conv)}
+                                disabled={waitingForReply}
+                              />
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
               )
             ) : messages.length === 0 ? (
-              <NewChatGreeting scrollRef={messagesRef} onScroll={handleScroll}>
-                <ChatInputRow
-                  input={input}
-                  onChangeInput={setInput}
-                  onSendMessage={handleSendMessage}
-                  waitingForReply={waitingForReply}
-                  isClaude={isClaude}
-                  hasOpenAiKey={Boolean(openAiApiKey)}
-                  hasClaudeKey={Boolean(claudeApiKey)}
-                  model={model}
-                  onChangeModel={setModel}
-                  isCentered={true}
-                  autoFocus={true}
-                />
-              </NewChatGreeting>
+              <div
+                className={styles.newChatCenterWrapper}
+                ref={messagesRef}
+                onScroll={handleScroll}
+                data-testid="new-chat-center-wrapper"
+              >
+                <div className={styles.newChatEmptyState}>
+                  <div className={styles.newChatEmptyIcon}>
+                    <RobotIcon width="2.2em" height="2.2em" />
+                  </div>
+                  <h3 className={styles.newChatEmptyTitle}>New Conversation</h3>
+                  <p className={styles.newChatEmptySubtitle}>
+                    Type a message below to begin chatting with the assistant.
+                  </p>
+                  <div className={styles.newChatInputContainer}>
+                    {renderInputRow(true)}
+                  </div>
+                </div>
+              </div>
             ) : (
               <>
-                <ChatMessageList
-                  messages={messages}
-                  scrollRef={messagesRef}
+                <div
+                  className={styles.messages}
+                  ref={messagesRef}
                   onScroll={handleScroll}
-                  revertingActionId={revertingActionId}
-                  onRevertAction={handleRevertAction}
-                  onReapplyAction={handleReapplyAction}
-                  pendingConfirmation={pendingConfirmation}
-                  onResolveConfirmation={handleResolveConfirmation}
-                  copiedMessageId={copiedMessageId}
-                  activeInfoMessageId={activeInfoMessage?.id}
-                  onCopyMessage={handleCopyMessage}
-                  onOpenInfo={(m) => setActiveInfoMessage(m)}
-                />
-                <ChatInputRow
-                  input={input}
-                  onChangeInput={setInput}
-                  onSendMessage={handleSendMessage}
-                  waitingForReply={waitingForReply}
-                  isClaude={isClaude}
-                  hasOpenAiKey={Boolean(openAiApiKey)}
-                  hasClaudeKey={Boolean(claudeApiKey)}
-                  model={model}
-                  onChangeModel={setModel}
-                  isCentered={false}
-                />
+                  data-testid="chat-messages-container"
+                >
+                  {messages.map((m) => (
+                    <div
+                      key={m.id}
+                      className={clsx(
+                        styles.message,
+                        m.role === "user"
+                          ? styles.messageUser
+                          : styles.messageLlm,
+                      )}
+                    >
+                      <div
+                        data-testid="chat-message"
+                        className={clsx(
+                          styles.messageBubble,
+                          m.thinking && styles.thinkingBubble,
+                          m.isError && styles.errorBubble,
+                        )}
+                      >
+                        {m.executedTools && m.executedTools.length > 0 && (
+                          <ToolActionList tools={m.executedTools} />
+                        )}
+
+                        {m.committedActions &&
+                          m.committedActions.length > 0 && (
+                            <CommittedActionsList
+                              messageId={m.id}
+                              actions={m.committedActions}
+                              revertingActionId={revertingActionId}
+                              onRevertAction={handleRevertAction}
+                              onReapplyAction={handleReapplyAction}
+                            />
+                          )}
+
+                        {m.thinking ? (
+                          <div className={styles.thinkingWrapper}>
+                            <div className={styles.thinkingContainer}>
+                              <PulseLoader size="8px" spacing="6px" />
+                              <span className={styles.thinkingStatusText}>
+                                {m.statusText || "Thinking..."}
+                              </span>
+                            </div>
+                            {pendingConfirmation && (
+                              <ConfirmationCard
+                                request={pendingConfirmation.request}
+                                onResolve={handleResolveConfirmation}
+                              />
+                            )}
+                          </div>
+                        ) : m.role === "llm" ? (
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm, remarkMath]}
+                            rehypePlugins={[
+                              [
+                                rehypeSanitize,
+                                {
+                                  ...defaultSchema,
+                                  attributes: {
+                                    ...defaultSchema.attributes,
+                                    div: [
+                                      ...(defaultSchema.attributes?.div || []),
+                                      ["className", "math", "math-display"],
+                                    ],
+                                    span: [
+                                      ...(defaultSchema.attributes?.span || []),
+                                      ["className", "math", "math-inline"],
+                                    ],
+                                    code: [
+                                      ...(defaultSchema.attributes?.code || []),
+                                      "className",
+                                    ],
+                                  },
+                                },
+                              ],
+                              [rehypeKatex, { output: "mathml" }],
+                            ]}
+                            components={{
+                              code: CodeBlock,
+                              // @ts-expect-error: math is not in Components type
+                              math: MathEquation,
+                            }}
+                          >
+                            {m.text}
+                          </ReactMarkdown>
+                        ) : (
+                          <div className={styles.plainText}>{m.text}</div>
+                        )}
+
+                        {m.role === "llm" && !m.thinking && (
+                          <MessageToolbar
+                            isCopied={copiedMessageId === m.id}
+                            isInfoActive={activeInfoMessage?.id === m.id}
+                            onCopy={() => handleCopyMessage(m.id, m.text)}
+                            onOpenInfo={() => setActiveInfoMessage(m)}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {renderInputRow(false)}
               </>
             )}
           </div>
