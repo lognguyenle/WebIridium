@@ -144,10 +144,14 @@ export interface TokenUsage {
   completionTokens: number;
   totalTokens: number;
   cachedTokens?: number;
+  reasoningTokens?: number;
 }
 
 export interface AgentTurnDebug {
   turn: number;
+  timestamp?: number;
+  durationMs?: number;
+  model?: string;
   usage?: TokenUsage;
   modelResponse: {
     text?: string;
@@ -163,6 +167,7 @@ export interface AgentDebugInfo {
   initialMessages: Array<{ role: "user" | "llm"; text: string }>;
   totalTurns: number;
   totalSteps: number;
+  timestamp?: number;
   durationMs?: number;
   usage?: TokenUsage;
   turns: AgentTurnDebug[];
@@ -172,4 +177,7 @@ export interface HarnessResponse {
   reply: string;
   executedTools: ExecutedToolRecord[];
   debugInfo?: AgentDebugInfo;
+  timestamp?: number;
+  usage?: TokenUsage;
+  model?: string;
 }

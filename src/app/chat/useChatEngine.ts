@@ -242,7 +242,7 @@ export const useChatEngine = ({
             ...m,
             text: harnessResult.reply,
             thinking: false,
-            timestamp: m.timestamp || Date.now(),
+            timestamp: harnessResult.timestamp || Date.now(),
             executedTools: harnessResult.executedTools,
             committedActions:
               allCommittedActions.length > 0 ? allCommittedActions : undefined,
@@ -254,6 +254,7 @@ export const useChatEngine = ({
       });
     } catch (err: unknown) {
       setMessages((prev) => {
+        const errorTimestamp = Date.now();
         const finalized = prev.map((m) =>
           m.id === placeholderId
             ? {
@@ -261,7 +262,7 @@ export const useChatEngine = ({
                 text: getVerboseError(err),
                 thinking: false,
                 isError: true,
-                timestamp: m.timestamp || Date.now(),
+                timestamp: errorTimestamp,
                 debugInfo: {
                   provider: isClaude
                     ? ("anthropic" as const)
@@ -276,6 +277,7 @@ export const useChatEngine = ({
                     .map((m) => ({ role: m.role, text: m.text })),
                   totalTurns: 0,
                   totalSteps: 0,
+                  timestamp: errorTimestamp,
                   turns: [],
                 },
               }

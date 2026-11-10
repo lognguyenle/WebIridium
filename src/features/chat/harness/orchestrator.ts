@@ -60,6 +60,7 @@ const aggregateUsage = (turns: AgentTurnDebug[]): TokenUsage | undefined => {
   let completionTokens = 0;
   let totalTokens = 0;
   let cachedTokens = 0;
+  let reasoningTokens = 0;
   let hasUsage = false;
 
   for (const t of turns) {
@@ -71,6 +72,9 @@ const aggregateUsage = (turns: AgentTurnDebug[]): TokenUsage | undefined => {
       if (t.usage.cachedTokens) {
         cachedTokens += t.usage.cachedTokens;
       }
+      if (t.usage.reasoningTokens) {
+        reasoningTokens += t.usage.reasoningTokens;
+      }
     }
   }
 
@@ -80,6 +84,7 @@ const aggregateUsage = (turns: AgentTurnDebug[]): TokenUsage | undefined => {
     completionTokens,
     totalTokens,
     ...(cachedTokens > 0 ? { cachedTokens } : {}),
+    ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
   };
 };
 
@@ -100,6 +105,8 @@ export const executeHarnessTurn = async (
   const systemPrompt = assembleAgentSystemPrompt(context, params.promptOptions);
   const executedTools: ExecutedToolRecord[] = [];
   const maxTurns = params.maxTurns ?? 5;
+  let latestTimestamp = Date.now();
+  let resolvedModel = params.model;
 
   if (isClaude) {
     if (!params.claudeApiKey) {
@@ -149,6 +156,7 @@ export const executeHarnessTurn = async (
         turn: turnCount,
       });
 
+      const turnStart = Date.now();
       const turn = await callAnthropicApi({
         apiKey: params.claudeApiKey,
         model: params.model,
@@ -156,11 +164,19 @@ export const executeHarnessTurn = async (
         messages: currentMessages,
         tools,
       });
+      const turnDurationMs = Date.now() - turnStart;
+      latestTimestamp = turn.timestamp;
+      if (turn.model) {
+        resolvedModel = turn.model;
+      }
 
       if (turn.toolCalls.length === 0) {
         finalReply = turn.text || finalReply || "(no response)";
         turnDebugs.push({
           turn: turnCount,
+          timestamp: turn.timestamp,
+          durationMs: turnDurationMs,
+          model: turn.model || resolvedModel,
           usage: turn.usage,
           modelResponse: {
             text: turn.text,
@@ -312,6 +328,9 @@ export const executeHarnessTurn = async (
 
       turnDebugs.push({
         turn: turnCount,
+        timestamp: turn.timestamp,
+        durationMs: turnDurationMs,
+        model: turn.model || resolvedModel,
         usage: turn.usage,
         modelResponse: {
           text: turn.text,
@@ -338,6 +357,7 @@ export const executeHarnessTurn = async (
       }
     }
 
+    const aggregatedUsage = aggregateUsage(turnDebugs);
     return {
       reply:
         finalReply ||
@@ -345,15 +365,19 @@ export const executeHarnessTurn = async (
           ? "Actions executed successfully."
           : "(no response)"),
       executedTools,
+      timestamp: latestTimestamp,
+      usage: aggregatedUsage,
+      model: resolvedModel,
       debugInfo: {
         provider: "anthropic",
-        model: params.model,
+        model: resolvedModel,
         systemPrompt,
         initialMessages: params.messages,
         totalTurns: turnCount,
         totalSteps: stepCount,
+        timestamp: latestTimestamp,
         durationMs: Date.now() - startTime,
-        usage: aggregateUsage(turnDebugs),
+        usage: aggregatedUsage,
         turns: turnDebugs,
       },
     };
@@ -408,17 +432,26 @@ export const executeHarnessTurn = async (
         turn: turnCount,
       });
 
+      const turnStart = Date.now();
       const turn = await callOpenAiApi({
         apiKey: params.openAiApiKey,
         model: params.model,
         messages: currentMessages,
         tools,
       });
+      const turnDurationMs = Date.now() - turnStart;
+      latestTimestamp = turn.timestamp;
+      if (turn.model) {
+        resolvedModel = turn.model;
+      }
 
       if (turn.toolCalls.length === 0) {
         finalReply = turn.text || finalReply || "(no response)";
         turnDebugs.push({
           turn: turnCount,
+          timestamp: turn.timestamp,
+          durationMs: turnDurationMs,
+          model: turn.model || resolvedModel,
           usage: turn.usage,
           modelResponse: {
             text: turn.text,
@@ -569,6 +602,9 @@ export const executeHarnessTurn = async (
 
       turnDebugs.push({
         turn: turnCount,
+        timestamp: turn.timestamp,
+        durationMs: turnDurationMs,
+        model: turn.model || resolvedModel,
         usage: turn.usage,
         modelResponse: {
           text: turn.text,
@@ -588,6 +624,7 @@ export const executeHarnessTurn = async (
       }
     }
 
+    const aggregatedUsage = aggregateUsage(turnDebugs);
     return {
       reply:
         finalReply ||
@@ -595,15 +632,19 @@ export const executeHarnessTurn = async (
           ? "Actions executed successfully."
           : "(no response)"),
       executedTools,
+      timestamp: latestTimestamp,
+      usage: aggregatedUsage,
+      model: resolvedModel,
       debugInfo: {
         provider: "openai",
-        model: params.model,
+        model: resolvedModel,
         systemPrompt,
         initialMessages: params.messages,
         totalTurns: turnCount,
         totalSteps: stepCount,
+        timestamp: latestTimestamp,
         durationMs: Date.now() - startTime,
-        usage: aggregateUsage(turnDebugs),
+        usage: aggregatedUsage,
         turns: turnDebugs,
       },
     };

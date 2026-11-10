@@ -20,6 +20,9 @@ export interface OpenAiExecutionMessage {
 }
 
 export interface OpenAiChatCompletionResponse {
+  id?: string;
+  created?: number;
+  model?: string;
   choices?: Array<{
     message?: {
       role: "assistant";
@@ -42,6 +45,9 @@ export interface OpenAiChatCompletionResponse {
     prompt_tokens_details?: {
       cached_tokens?: number;
     };
+    completion_tokens_details?: {
+      reasoning_tokens?: number;
+    };
   };
   output?: Array<{
     type?: string;
@@ -56,6 +62,8 @@ export interface OpenAiCallResult {
   toolCalls: ToolCall[];
   rawMessage: OpenAiExecutionMessage;
   usage?: TokenUsage;
+  timestamp: number;
+  model?: string;
 }
 
 export const callOpenAiApi = async (params: {
@@ -125,17 +133,33 @@ export const callOpenAiApi = async (params: {
     });
   }
 
+  let timestamp = Date.now();
+  if (typeof data.created === "number" && data.created > 0) {
+    timestamp = data.created * 1000;
+  } else {
+    const dateHeader = resp.headers?.get?.("date");
+    if (dateHeader) {
+      const parsed = Date.parse(dateHeader);
+      if (!isNaN(parsed)) {
+        timestamp = parsed;
+      }
+    }
+  }
+
   const promptTokens = data.usage?.prompt_tokens ?? 0;
   const completionTokens = data.usage?.completion_tokens ?? 0;
   const totalTokens =
     data.usage?.total_tokens ?? promptTokens + completionTokens;
   const cachedTokens = data.usage?.prompt_tokens_details?.cached_tokens;
+  const reasoningTokens =
+    data.usage?.completion_tokens_details?.reasoning_tokens;
   const usage: TokenUsage | undefined = data.usage
     ? {
         promptTokens,
         completionTokens,
         totalTokens,
         ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+        ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
       }
     : undefined;
 
@@ -147,5 +171,7 @@ export const callOpenAiApi = async (params: {
       content: "",
     }) as OpenAiExecutionMessage,
     usage,
+    timestamp,
+    model: data.model || params.model,
   };
 };

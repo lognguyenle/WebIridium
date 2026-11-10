@@ -74,6 +74,7 @@ export const MessageInfoModal = ({
   const providerName = provider === "anthropic" ? "Anthropic" : "OpenAI";
   const timestamp =
     message.timestamp ||
+    message.debugInfo?.timestamp ||
     (Number(message.id) > 1000000000 ? Number(message.id) : undefined);
   const dateSentStr = formatMessageDate(timestamp);
   const usage = message.debugInfo?.usage;
@@ -182,6 +183,17 @@ export const MessageInfoModal = ({
                     <div className={styles.tokenCardLabel}>Cached Tokens</div>
                   </div>
                 )}
+                {usage.reasoningTokens !== undefined &&
+                  usage.reasoningTokens > 0 && (
+                    <div className={styles.tokenCard}>
+                      <div className={styles.tokenCardValue}>
+                        {usage.reasoningTokens.toLocaleString()}
+                      </div>
+                      <div className={styles.tokenCardLabel}>
+                        Reasoning Tokens
+                      </div>
+                    </div>
+                  )}
               </div>
             ) : (
               <div className={styles.tokenNotReported}>
@@ -258,6 +270,11 @@ export const MessageInfoModal = ({
                                 <span className={styles.stepBadge}>
                                   Round {turn.turn}
                                 </span>
+                                {turn.durationMs !== undefined && (
+                                  <span className={styles.debugBadge}>
+                                    {(turn.durationMs / 1000).toFixed(2)}s
+                                  </span>
+                                )}
                                 {turn.usage && (
                                   <span className={styles.debugBadge}>
                                     {turn.usage.totalTokens.toLocaleString()}{" "}

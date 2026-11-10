@@ -10,6 +10,10 @@ export interface AnthropicExecutionTurn {
 }
 
 export interface AnthropicResponsePayload {
+  id?: string;
+  type?: string;
+  role?: string;
+  model?: string;
   content?: Array<{
     type: "text" | "tool_use";
     text?: string;
@@ -31,6 +35,8 @@ export interface AnthropicCallResult {
   toolCalls: ToolCall[];
   rawContent: unknown;
   usage?: TokenUsage;
+  timestamp: number;
+  model?: string;
 }
 
 export const callAnthropicApi = async (params: {
@@ -94,10 +100,23 @@ export const callAnthropicApi = async (params: {
     arguments: b.input ?? {},
   }));
 
-  const promptTokens = data.usage?.input_tokens ?? 0;
+  let timestamp = Date.now();
+  const dateHeader = resp.headers?.get?.("date");
+  if (dateHeader) {
+    const parsed = Date.parse(dateHeader);
+    if (!isNaN(parsed)) {
+      timestamp = parsed;
+    }
+  }
+
+  const rawInput = data.usage?.input_tokens ?? 0;
+  const cacheRead = data.usage?.cache_read_input_tokens ?? 0;
+  const cacheCreate = data.usage?.cache_creation_input_tokens ?? 0;
+  const promptTokens = rawInput + cacheRead + cacheCreate;
   const completionTokens = data.usage?.output_tokens ?? 0;
   const totalTokens = promptTokens + completionTokens;
-  const cachedTokens = data.usage?.cache_read_input_tokens;
+  const cachedTokens = cacheRead > 0 ? cacheRead : undefined;
+
   const usage: TokenUsage | undefined = data.usage
     ? {
         promptTokens,
@@ -112,5 +131,7 @@ export const callAnthropicApi = async (params: {
     toolCalls,
     rawContent: contentBlocks,
     usage,
+    timestamp,
+    model: data.model || params.model,
   };
 };

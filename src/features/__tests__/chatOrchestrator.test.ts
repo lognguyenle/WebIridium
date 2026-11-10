@@ -644,5 +644,101 @@ describe("executeHarnessTurn multi-turn action orchestration", () => {
         cachedTokens: 15,
       });
     });
+
+    it("populates OpenAI metadata including created timestamp, deployed model, and reasoning tokens", async () => {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            created: 1715000000,
+            model: "gpt-4o-2024-08-06",
+            choices: [
+              {
+                message: {
+                  role: "assistant",
+                  content: "Detailed response with reasoning.",
+                },
+              },
+            ],
+            usage: {
+              prompt_tokens: 120,
+              completion_tokens: 80,
+              total_tokens: 200,
+              prompt_tokens_details: { cached_tokens: 20 },
+              completion_tokens_details: { reasoning_tokens: 45 },
+            },
+          }),
+      });
+
+      const result = await executeHarnessTurn({
+        model: "gpt-5.4-mini",
+        openAiApiKey: "test-key",
+        messages: [{ role: "user", text: "Complex reasoning question" }],
+        context: mockContext,
+        requireConfirmation: false,
+      });
+
+      expect(result.timestamp).toBe(1715000000 * 1000);
+      expect(result.model).toBe("gpt-4o-2024-08-06");
+      expect(result.usage).toEqual({
+        promptTokens: 120,
+        completionTokens: 80,
+        totalTokens: 200,
+        cachedTokens: 20,
+        reasoningTokens: 45,
+      });
+      expect(result.debugInfo?.timestamp).toBe(1715000000 * 1000);
+      expect(result.debugInfo?.model).toBe("gpt-4o-2024-08-06");
+      expect(result.debugInfo?.turns[0].timestamp).toBe(1715000000 * 1000);
+      expect(result.debugInfo?.turns[0].model).toBe("gpt-4o-2024-08-06");
+      expect(typeof result.debugInfo?.turns[0].durationMs).toBe("number");
+      expect(result.debugInfo?.turns[0].usage?.reasoningTokens).toBe(45);
+    });
+
+    it("populates Anthropic Claude metadata including Date header timestamp, model, and cached/uncached prompt tokens", async () => {
+      const mockDateHeader = "Tue, 10 Nov 2026 12:00:00 GMT";
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        headers: {
+          get: (name: string) =>
+            name.toLowerCase() === "date" ? mockDateHeader : null,
+        },
+        json: () =>
+          Promise.resolve({
+            model: "claude-3-5-sonnet-20241022",
+            content: [{ type: "text", text: "Claude response." }],
+            usage: {
+              input_tokens: 80,
+              cache_read_input_tokens: 120,
+              cache_creation_input_tokens: 30,
+              output_tokens: 40,
+            },
+          }),
+      });
+
+      const result = await executeHarnessTurn({
+        model: "claude-sonnet-4-6",
+        claudeApiKey: "test-claude-key",
+        messages: [{ role: "user", text: "Claude prompt caching question" }],
+        context: mockContext,
+      });
+
+      const expectedTimestamp = Date.parse(mockDateHeader);
+      expect(result.timestamp).toBe(expectedTimestamp);
+      expect(result.model).toBe("claude-3-5-sonnet-20241022");
+      expect(result.usage).toEqual({
+        promptTokens: 230,
+        completionTokens: 40,
+        totalTokens: 270,
+        cachedTokens: 120,
+      });
+      expect(result.debugInfo?.timestamp).toBe(expectedTimestamp);
+      expect(result.debugInfo?.model).toBe("claude-3-5-sonnet-20241022");
+      expect(result.debugInfo?.turns[0].timestamp).toBe(expectedTimestamp);
+      expect(result.debugInfo?.turns[0].model).toBe(
+        "claude-3-5-sonnet-20241022",
+      );
+      expect(typeof result.debugInfo?.turns[0].durationMs).toBe("number");
+    });
   });
 });
