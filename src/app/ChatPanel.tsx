@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtom, useSetAtom, useStore } from "jotai";
 import clsx from "clsx";
-import ReactMarkdown from "react-markdown";
-import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
 
 import {
   chatHistoryAtom,
@@ -22,45 +17,24 @@ import {
   type ChatConversation,
 } from "@/globals/chat";
 import styles from "./ChatPanel.module.css";
-import PanelTitle from "../components/PanelTitle";
-import PulseLoader from "../components/PulseLoader";
-import { getVerboseError } from "@/features/chat/errorUtils";
-import { Tooltip } from "@/components/Tooltip";
-import IconButton from "@/components/IconButton";
-import Select from "@/components/input/Select";
-
-import SettingsIcon from "@/assets/icons/SettingsIcon.svg?react";
-import PlusIcon from "@/assets/icons/PlusIcon.svg?react";
-import CheckIcon from "@/assets/icons/CheckIcon.svg?react";
-import SendIcon from "@/assets/icons/SendIcon.svg?react";
-import DownloadIcon from "@/assets/icons/DownloadIcon.svg?react";
-import UploadIcon from "@/assets/icons/UploadIcon.svg?react";
-import PencilIcon from "@/assets/icons/PencilIcon.svg?react";
-import CrossIcon from "@/assets/icons/CrossIcon.svg?react";
-import RobotIcon from "@/assets/icons/RobotIcon.svg?react";
-import ChevronDownIcon from "@/assets/icons/ChevronDownIcon.svg?react";
-
-import {
-  executeHarnessTurn,
-  type ConfirmationRequest,
-  type CommittedActionRecord,
-  simulationTools,
-  getJotaiToolContext,
-  assembleAgentSystemPrompt,
-} from "@/features/chat/harness";
+import { getJotaiToolContext } from "@/features/chat/harness";
 
 import {
   type Message,
   ChatSettings,
   ChatEntryPage,
-  PastConversationCard,
-  ToolActionList,
-  CommittedActionsList,
-  ConfirmationCard,
-  CodeBlock,
-  MathEquation,
-  MessageToolbar,
   MessageInfoModal,
+  DeleteConversationDialog,
+  ChatHeader,
+  ConversationTitleBar,
+  ChatStartupView,
+  NewChatGreeting,
+  ChatInputRow,
+  ChatMessageList,
+  useChatScroll,
+  useChatEngine,
+  exportConversation,
+  importConversationFromFile,
 } from "./chat";
 
 export interface ChatPanelProps {
@@ -68,10 +42,8 @@ export interface ChatPanelProps {
 }
 
 const ChatPanel = ({ visible }: ChatPanelProps) => {
-  const [messages, setMessages] = useState<Message[]>([]);
-
   const [input, setInput] = useState("");
-  const [waitingForReply, setWaitingForReply] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [openAiApiKey, setOpenAiApiKey] = useAtom(openAiApiKeyAtom);
   const [claudeApiKey, setClaudeApiKey] = useAtom(claudeApiKeyAtom);
@@ -79,8 +51,6 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
   const [model, setModel] = useAtom(modelAtom);
   const activeModelObj = AVAILABLE_MODELS.find((m) => m.id === model);
   const isClaude = activeModelObj?.provider === "anthropic";
-  const messagesRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [viewMode, setViewMode] = useState<"startup" | "chat">("startup");
   const [showSettings, setShowSettings] = useState(false);
@@ -89,19 +59,82 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     confirmToolActionsAtom,
   );
   const [showDebugDetails, setShowDebugDetails] = useAtom(showDebugDetailsAtom);
-  const [pendingConfirmation, setPendingConfirmation] = useState<{
-    request: ConfirmationRequest;
-    resolve: (approved: boolean) => void;
-    messageId: string;
-  } | null>(null);
-  const [revertingActionId, setRevertingActionId] = useState<string | null>(
-    null,
-  );
+
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [activeInfoMessage, setActiveInfoMessage] = useState<Message | null>(
     null,
   );
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [activeConversation, setActiveConversation] = useAtom(
+    activeConversationAtom,
+  );
+  const upsertActiveConversation = useSetAtom(upsertActiveConversationAtom);
+  const deleteConversation = useSetAtom(deleteConversationAtom);
+  const [conversationToDelete, setConversationToDelete] =
+    useState<ChatConversation | null>(null);
+
+  const store = useStore();
+  const toolContext = useMemo(() => getJotaiToolContext(store), [store]);
+
+  const hasAnyApiKey = Boolean(openAiApiKey || claudeApiKey);
+
+  const handleSaveConversation = useCallback(
+    (newMessages: Message[]) => {
+      const nonThinking = newMessages.filter(
+        (m) =>
+          !m.thinking &&
+          (m.text || (m.committedActions && m.committedActions.length > 0)),
+      );
+      if (nonThinking.length === 0) return;
+
+      const conv = nonThinking.map((m) => ({
+        id: m.id,
+        role: m.role,
+        text: m.text,
+        timestamp: m.timestamp,
+        isError: m.isError,
+        statusText: m.statusText,
+        executedTools: m.executedTools,
+        committedActions: m.committedActions,
+        debugInfo: m.debugInfo,
+      }));
+
+      try {
+        void upsertActiveConversation({ messages: conv });
+      } catch (_e) {
+        void _e;
+      }
+    },
+    [upsertActiveConversation],
+  );
+
+  const {
+    messages,
+    setMessages,
+    waitingForReply,
+    pendingConfirmation,
+    revertingActionId,
+    handleResolveConfirmation,
+    handleRevertAction,
+    handleReapplyAction,
+    sendMessage,
+  } = useChatEngine({
+    model,
+    openAiApiKey,
+    claudeApiKey,
+    isClaude,
+    systemPrompt,
+    confirmToolActions,
+    toolContext,
+    onSaveConversation: handleSaveConversation,
+  });
+
+  const { messagesRef, handleScroll, resetScroll } = useChatScroll({
+    messages,
+    visible,
+    activeConversationId: activeConversation?.id,
+  });
 
   useEffect(() => {
     return () => {
@@ -122,267 +155,6 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     }, 2000);
   };
 
-  const store = useStore();
-  const toolContext = useMemo(() => getJotaiToolContext(store), [store]);
-  const [activeConversation, setActiveConversation] = useAtom(
-    activeConversationAtom,
-  );
-
-  const upsertActiveConversation = useSetAtom(upsertActiveConversationAtom);
-  const deleteConversation = useSetAtom(deleteConversationAtom);
-
-  const [conversationToDelete, setConversationToDelete] =
-    useState<ChatConversation | null>(null);
-  const [renameInput, setRenameInput] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const renameInputRef = useRef<HTMLInputElement | null>(null);
-
-  const hasAnyApiKey = Boolean(openAiApiKey || claudeApiKey);
-
-  const visibleRef = useRef(visible);
-  visibleRef.current = visible;
-  const prevVisibleRef = useRef(visible);
-  const savedScrollTopRef = useRef<number | null>(null);
-  const conversationScrollPositionsRef = useRef<Map<string, number>>(new Map());
-  const pendingScrollToResponseRef = useRef(false);
-  const lastHandledCompletedIdRef = useRef<string | null>(null);
-  const isRestoringScrollRef = useRef(false);
-
-  const scrollToLastResponseTop = useCallback(
-    (smooth = true) => {
-      const el = messagesRef.current;
-      if (!el) return;
-      requestAnimationFrame(() => {
-        const lastMessageEl = el.lastElementChild;
-        if (lastMessageEl) {
-          const targetTop = lastMessageEl.getBoundingClientRect().top;
-          const containerTop = el.getBoundingClientRect().top;
-          const scrollTop = targetTop - containerTop + el.scrollTop;
-          if (smooth && el.scrollTo) {
-            el.scrollTo({ top: scrollTop, behavior: "smooth" });
-          } else if (el.scrollTo) {
-            el.scrollTo({ top: scrollTop, behavior: "instant" });
-          } else {
-            el.scrollTop = scrollTop;
-          }
-          savedScrollTopRef.current = scrollTop;
-          const currentConvKey = activeConversation?.id ?? "__active__";
-          conversationScrollPositionsRef.current.set(currentConvKey, scrollTop);
-        }
-      });
-    },
-    [activeConversation?.id],
-  );
-
-  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    if (!visibleRef.current || isRestoringScrollRef.current) return;
-    const top = e.currentTarget.scrollTop;
-    if (top > 0 || messages.length === 0) {
-      savedScrollTopRef.current = top;
-      const currentConvKey = activeConversation?.id ?? "__active__";
-      conversationScrollPositionsRef.current.set(currentConvKey, top);
-    }
-  };
-
-  useEffect(() => {
-    const el = messagesRef.current;
-    if (!el) return;
-
-    const lastMessage = messages[messages.length - 1];
-    if (!lastMessage) return;
-
-    if (!visibleRef.current) {
-      if (lastMessage.role === "llm" && !lastMessage.thinking) {
-        pendingScrollToResponseRef.current = true;
-      }
-      return;
-    }
-
-    if (lastMessage.role === "llm" && !lastMessage.thinking) {
-      if (lastHandledCompletedIdRef.current !== lastMessage.id) {
-        lastHandledCompletedIdRef.current = lastMessage.id;
-        scrollToLastResponseTop(true);
-      }
-    } else if (lastMessage.thinking) {
-      el.scrollTop = el.scrollHeight;
-      savedScrollTopRef.current = el.scrollHeight;
-      const currentConvKey = activeConversation?.id ?? "__active__";
-      conversationScrollPositionsRef.current.set(
-        currentConvKey,
-        el.scrollHeight,
-      );
-    }
-  }, [messages, activeConversation?.id, scrollToLastResponseTop]);
-
-  useEffect(() => {
-    const wasVisible = prevVisibleRef.current;
-    prevVisibleRef.current = visible;
-
-    if (!wasVisible && visible) {
-      // User navigated back to the chat
-      const el = messagesRef.current;
-      if (!el) return;
-
-      if (pendingScrollToResponseRef.current) {
-        pendingScrollToResponseRef.current = false;
-        scrollToLastResponseTop(false);
-        return;
-      }
-
-      const currentConvKey = activeConversation?.id ?? "__active__";
-      const savedPos =
-        conversationScrollPositionsRef.current.get(currentConvKey) ??
-        savedScrollTopRef.current;
-
-      if (savedPos !== null && savedPos !== undefined && savedPos > 0) {
-        isRestoringScrollRef.current = true;
-        const restore = () => {
-          if (el) {
-            if (el.scrollTo) {
-              el.scrollTo({ top: savedPos, behavior: "instant" });
-            }
-            el.scrollTop = savedPos;
-          }
-        };
-
-        restore();
-        requestAnimationFrame(() => {
-          restore();
-          setTimeout(() => {
-            restore();
-            isRestoringScrollRef.current = false;
-          }, 50);
-        });
-      }
-    }
-  }, [visible, activeConversation, scrollToLastResponseTop]);
-
-  const saveConversation = (newMessages: Message[]) => {
-    const nonThinking = newMessages.filter(
-      (m) =>
-        !m.thinking &&
-        (m.text || (m.committedActions && m.committedActions.length > 0)),
-    );
-    if (nonThinking.length === 0) return;
-
-    const conv = nonThinking.map((m) => ({
-      id: m.id,
-      role: m.role,
-      text: m.text,
-      timestamp: m.timestamp,
-      isError: m.isError,
-      statusText: m.statusText,
-      executedTools: m.executedTools,
-      committedActions: m.committedActions,
-      debugInfo: m.debugInfo,
-    }));
-
-    try {
-      void upsertActiveConversation({ messages: conv });
-    } catch (_e) {
-      void _e;
-    }
-  };
-
-  const handleResolveConfirmation = (approved: boolean) => {
-    if (!pendingConfirmation) return;
-    const { request, resolve, messageId } = pendingConfirmation;
-
-    const actionRecord: CommittedActionRecord = {
-      id: request.id || `action-${Date.now()}`,
-      toolName: request.toolName,
-      arguments: request.arguments,
-      description: request.description,
-      changes: request.changes,
-      consequences: request.consequences,
-      status: approved ? "committed" : "discarded",
-      timestamp: Date.now(),
-      revertData: request.revertData,
-    };
-
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === messageId
-          ? {
-              ...m,
-              committedActions: [...(m.committedActions || []), actionRecord],
-            }
-          : m,
-      ),
-    );
-
-    resolve(approved);
-    setPendingConfirmation(null);
-  };
-
-  const handleRevertAction = async (messageId: string, actionId: string) => {
-    const msg = messages.find((m) => m.id === messageId);
-    if (!msg || !msg.committedActions) return;
-    const action = msg.committedActions.find((a) => a.id === actionId);
-    if (!action || !action.revertData) return;
-
-    const tool = simulationTools.find((t) => t.name === action.toolName);
-    if (!tool || !tool.revert) return;
-
-    setRevertingActionId(actionId);
-    try {
-      await tool.revert(action.revertData, toolContext);
-
-      const updatedMessages = messages.map((m) =>
-        m.id === messageId
-          ? {
-              ...m,
-              committedActions: m.committedActions?.map((a) =>
-                a.id === actionId ? { ...a, status: "reverted" as const } : a,
-              ),
-            }
-          : m,
-      );
-      setMessages(updatedMessages);
-      saveConversation(updatedMessages);
-    } catch (err) {
-      console.error("Failed to revert action:", err);
-    } finally {
-      setRevertingActionId(null);
-    }
-  };
-
-  const handleReapplyAction = async (messageId: string, actionId: string) => {
-    const msg = messages.find((m) => m.id === messageId);
-    if (!msg || !msg.committedActions) return;
-    const action = msg.committedActions.find((a) => a.id === actionId);
-    if (!action) return;
-
-    const tool = simulationTools.find((t) => t.name === action.toolName);
-    if (!tool) return;
-
-    setRevertingActionId(actionId);
-    try {
-      await tool.execute(action.arguments, toolContext);
-
-      const updatedMessages = messages.map((m) =>
-        m.id === messageId
-          ? {
-              ...m,
-              committedActions: m.committedActions?.map((a) =>
-                a.id === actionId ? { ...a, status: "committed" as const } : a,
-              ),
-            }
-          : m,
-      );
-      setMessages(updatedMessages);
-      saveConversation(updatedMessages);
-    } catch (err) {
-      console.error("Failed to re-apply action:", err);
-    } finally {
-      setRevertingActionId(null);
-    }
-  };
-
-  const toggleSettings = () => {
-    setShowSettings((show) => !show);
-  };
-
   const handleDeleteConversation = () => {
     if (!conversationToDelete) return;
     deleteConversation(conversationToDelete.id);
@@ -398,25 +170,14 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     setViewMode("chat");
     setMessages([]);
     setActiveConversation(null);
-    lastHandledCompletedIdRef.current = null;
-    savedScrollTopRef.current = 0;
-    if (messagesRef.current) {
-      messagesRef.current.scrollTop = 0;
-    }
-    setTimeout(() => {
-      inputRef.current?.focus();
-    }, 0);
+    resetScroll();
   };
 
   const handleBackToStartup = () => {
     setViewMode("startup");
     setMessages([]);
     setActiveConversation(null);
-    lastHandledCompletedIdRef.current = null;
-    savedScrollTopRef.current = 0;
-    if (messagesRef.current) {
-      messagesRef.current.scrollTop = 0;
-    }
+    resetScroll();
   };
 
   const handleSelectConversation = (conv: ChatConversation) => {
@@ -438,403 +199,70 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     setActiveConversation(conv);
   };
 
-  const confirmRename = () => {
-    const input = renameInputRef.current;
-    if (input && activeConversation) {
-      const trimmed = input.value.trim();
-      if (trimmed) {
-        upsertActiveConversation({
-          messages: activeConversation.messages,
-          title: trimmed,
-        });
-      }
-      input.blur();
+  const handleRenameConversation = (newTitle: string) => {
+    if (activeConversation) {
+      upsertActiveConversation({
+        messages: activeConversation.messages,
+        title: newTitle,
+      });
     }
   };
 
-  const handleRenameKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") {
-      (e.target as HTMLInputElement).blur();
-    } else if (e.key === "Enter") {
-      confirmRename();
+  const handleExport = () => {
+    if (activeConversation) {
+      exportConversation(activeConversation);
     }
   };
 
-  const handleExportConversation = () => {
-    if (!activeConversation) return;
-    const json = JSON.stringify(activeConversation, null, 2);
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${activeConversation.title ?? "conversation"}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleImportConversation = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const data = JSON.parse(reader.result as string) as Record<
-          string,
-          unknown
-        >;
-        if (!data.id || !data.messages || !data.unixTimestampMs) {
-          alert(
-            "Invalid conversation file: missing required fields (id, messages, unixTimestampMs).",
-          );
-          return;
-        }
-        const conv =
-          data as unknown as import("@/globals/chat").ChatConversation;
+
+    importConversationFromFile(
+      file,
+      (conv, convMessages) => {
         setActiveConversation(null);
         upsertActiveConversation({
           messages: conv.messages,
           title: conv.title,
         });
-        setMessages(
-          conv.messages.map((m) => ({
-            id: m.id,
-            role: m.role,
-            text: m.text,
-            timestamp:
-              m.timestamp ||
-              (Number(m.id) > 1000000000 ? Number(m.id) : undefined),
-            isError: m.isError,
-            statusText: m.statusText,
-            executedTools: m.executedTools,
-            committedActions: m.committedActions,
-            debugInfo: m.debugInfo,
-          })),
-        );
-      } catch {
-        alert(
-          "Failed to parse conversation file. Please ensure it is valid JSON.",
-        );
-      }
-    };
-    reader.readAsText(file);
-    // Reset so the same file can be re-imported
+        setMessages(convMessages);
+      },
+      (errorMsg) => {
+        alert(errorMsg);
+      },
+    );
     e.target.value = "";
   };
 
-  const sendMessage = async () => {
-    const trimmed = input.trim();
-    if (!trimmed) return;
-    if (waitingForReply) return;
-
-    if (isClaude && !claudeApiKey) return;
-    if (!isClaude && !openAiApiKey) return;
-
-    const now = Date.now();
-    const userMsg: Message = {
-      id: String(now),
-      role: "user",
-      text: trimmed,
-      timestamp: now,
-    };
-
-    const placeholderId = `llm-pending-${Date.now()}`;
-    const llmPlaceholder: Message = {
-      id: placeholderId,
-      role: "llm",
-      text: "",
-      thinking: true,
-      timestamp: Date.now(),
-    };
-
-    // append placeholder and clear input immediately
-    lastHandledCompletedIdRef.current = null;
-    const newMessages = [...messages, userMsg, llmPlaceholder];
-    setMessages(newMessages);
-    setInput("");
-    // reset inline height so textarea returns to default after send
-    if (inputRef.current) inputRef.current.style.height = "";
-    setWaitingForReply(true);
-    try {
-      const harnessResult = await executeHarnessTurn({
-        model,
-        openAiApiKey,
-        claudeApiKey,
-        context: toolContext,
-        messages: newMessages
-          .filter((m) => !m.thinking)
-          .map((m) => ({ role: m.role, text: m.text })),
-        promptOptions: {
-          userSystemPrompt: systemPrompt,
-          includeModelContext: true,
-        },
-        requireConfirmation: confirmToolActions,
-        onConfirmAction: (request) =>
-          new Promise<boolean>((resolve) => {
-            setPendingConfirmation({
-              request,
-              resolve,
-              messageId: placeholderId,
-            });
-          }),
-        onProgress: (progress) => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === placeholderId
-                ? {
-                    ...m,
-                    statusText: progress.message,
-                  }
-                : m,
-            ),
-          );
-        },
-      });
-
-      setMessages((prev) => {
-        const finalized = prev.map((m) => {
-          if (m.id !== placeholderId) return m;
-
-          const existingActionIds = new Set(
-            (m.committedActions || []).map((a) => a.id),
-          );
-
-          const autoCommittedActions: CommittedActionRecord[] = (
-            harnessResult.executedTools || []
-          )
-            .filter(
-              (t) =>
-                !existingActionIds.has(t.id) &&
-                t.result &&
-                t.result.success !== false &&
-                (Boolean(t.revertData) ||
-                  (Array.isArray(t.changes) && t.changes.length > 0)),
-            )
-            .map((t) => ({
-              id: t.id,
-              toolName: t.name,
-              arguments: t.arguments,
-              description: t.description || `Execute ${t.name}`,
-              changes: t.changes,
-              consequences: t.consequences,
-              status: "committed" as const,
-              timestamp: Date.now(),
-              revertData: t.revertData,
-            }));
-
-          const allCommittedActions = [
-            ...(m.committedActions || []),
-            ...autoCommittedActions,
-          ];
-
-          return {
-            ...m,
-            text: harnessResult.reply,
-            thinking: false,
-            timestamp: m.timestamp || Date.now(),
-            executedTools: harnessResult.executedTools,
-            committedActions:
-              allCommittedActions.length > 0 ? allCommittedActions : undefined,
-            debugInfo: harnessResult.debugInfo,
-          };
-        });
-        saveConversation(finalized);
-        return finalized;
-      });
-    } catch (err: unknown) {
-      setMessages((prev) => {
-        const finalized = prev.map((m) =>
-          m.id === placeholderId
-            ? {
-                ...m,
-                text: getVerboseError(err),
-                thinking: false,
-                isError: true,
-                timestamp: m.timestamp || Date.now(),
-                debugInfo: {
-                  provider: isClaude
-                    ? ("anthropic" as const)
-                    : ("openai" as const),
-                  model,
-                  systemPrompt: assembleAgentSystemPrompt(toolContext, {
-                    userSystemPrompt: systemPrompt,
-                    includeModelContext: true,
-                  }),
-                  initialMessages: newMessages
-                    .filter((m) => !m.thinking)
-                    .map((m) => ({ role: m.role, text: m.text })),
-                  totalTurns: 0,
-                  totalSteps: 0,
-                  turns: [],
-                },
-              }
-            : m,
-        );
-        saveConversation(finalized);
-        return finalized;
-      });
-    } finally {
-      setPendingConfirmation(null);
-      setWaitingForReply(false);
-    }
+  const handleSendMessage = () => {
+    void sendMessage(input, () => {
+      setInput("");
+    });
   };
-
-  const handleKeyDown: React.KeyboardEventHandler<
-    HTMLTextAreaElement
-  > = async () => {
-    // Prevent sending messages with keyboard shortcuts
-    // Users must use the send button instead
-  };
-
-  useEffect(() => {
-    const ta = inputRef.current;
-    if (!ta) return;
-    ta.style.height = "auto";
-
-    const computedStyle = window.getComputedStyle(ta);
-    const maxHeightStr = computedStyle.maxHeight || "0px";
-    const maxHeight = parseFloat(maxHeightStr.replace("px", "")) || Infinity;
-
-    const newHeight = Math.min(ta.scrollHeight, maxHeight);
-    ta.style.height = `${newHeight}px`;
-    ta.style.overflow = ta.scrollHeight > maxHeight ? "auto" : "hidden";
-  }, [input]);
-
-  const renderInputRow = (isCentered = false) => (
-    <div
-      className={clsx(styles.inputRow, isCentered && styles.inputRowCentered)}
-    >
-      <div className={styles.inputColumn}>
-        <div className={styles.inputWrapper}>
-          {(!isClaude && !openAiApiKey) || (isClaude && !claudeApiKey) ? (
-            <div className={styles.overlay} aria-hidden="true">
-              <div className={styles.overlayContent}>
-                <div>
-                  Please enter {isClaude ? "a Claude" : "an OpenAI"} API key in
-                  settings
-                </div>
-              </div>
-            </div>
-          ) : null}
-
-          <textarea
-            ref={inputRef}
-            className={styles.input}
-            placeholder="Type a message..."
-            aria-label="Message input"
-            value={input}
-            onChange={(e) => {
-              setInput(e.target.value);
-            }}
-            onKeyDown={handleKeyDown}
-            disabled={
-              waitingForReply || (isClaude ? !claudeApiKey : !openAiApiKey)
-            }
-          />
-        </div>
-        <div className={styles.inputToolbar}>
-          <Select
-            name="Model"
-            value={model}
-            onChange={setModel}
-            options={Object.fromEntries(
-              AVAILABLE_MODELS.map((m) => [m.name, m.id]),
-            )}
-            className={styles.modelSelector}
-            aria-label="Select Model"
-          />
-          <button
-            id="chat-enter-button"
-            className={styles.sendButton}
-            aria-label="Send message"
-            onClick={sendMessage}
-            disabled={
-              waitingForReply ||
-              (isClaude ? !claudeApiKey : !openAiApiKey) ||
-              !input.trim()
-            }
-          >
-            <SendIcon width="1em" height="1em" />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 
   return (
     <div
       className={clsx(styles.panel, !visible && styles.panelHidden)}
       aria-hidden={!visible ? "true" : undefined}
     >
-      <div className={styles.titleRow}>
-        <PanelTitle title="Chat" />
-        <div>
-          <button
-            className={styles.titleButton}
-            aria-label="Export Conversation"
-            onClick={handleExportConversation}
-            disabled={!activeConversation || waitingForReply}
-          >
-            <Tooltip text="Export Conversation">
-              <DownloadIcon height="0.75em" width="0.75em" />
-            </Tooltip>
-          </button>
-          <button
-            className={styles.titleButton}
-            aria-label="Import Conversation"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={waitingForReply}
-          >
-            <Tooltip text="Import Conversation">
-              <UploadIcon height="0.75em" width="0.75em" />
-            </Tooltip>
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json"
-            style={{ display: "none" }}
-            onChange={handleImportConversation}
-            aria-label="Import conversation file"
-          />
-          <button
-            className={clsx(
-              styles.titleButton,
-              showSettings && styles.titleButtonActive,
-            )}
-            aria-expanded={showSettings}
-            aria-label="Chat Settings"
-            onClick={toggleSettings}
-          >
-            <Tooltip text={showSettings ? "Close Settings" : "Chat Settings"}>
-              <SettingsIcon height="0.75em" width="0.75em" />
-            </Tooltip>
-          </button>
-        </div>
-      </div>
+      <ChatHeader
+        hasActiveConversation={Boolean(activeConversation)}
+        waitingForReply={waitingForReply}
+        showSettings={showSettings}
+        onExport={handleExport}
+        onImportClick={() => fileInputRef.current?.click()}
+        onToggleSettings={() => setShowSettings((show) => !show)}
+        fileInputRef={fileInputRef}
+        onImportChange={handleImport}
+      />
 
       {conversationToDelete && (
-        <div className={styles.confirmOverlay}>
-          <div className={styles.confirmDialog}>
-            <p>
-              Are you sure you want to delete &quot;
-              {conversationToDelete.title || "this conversation"}&quot;?
-            </p>
-            <div className={styles.confirmActions}>
-              <button
-                className={styles.dangerButton}
-                onClick={handleDeleteConversation}
-              >
-                Delete
-              </button>
-              <button
-                className={styles.secondaryButton}
-                onClick={() => setConversationToDelete(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+        <DeleteConversationDialog
+          title={conversationToDelete.title}
+          onConfirm={handleDeleteConversation}
+          onCancel={() => setConversationToDelete(null)}
+        />
       )}
 
       <div className={styles.chatBox} role="region" aria-label="Chat panel">
@@ -854,79 +282,12 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
         ) : (
           <div className={styles.chatContent}>
             {viewMode === "chat" && (
-              <div className={styles.conversationTitleBar}>
-                <button
-                  type="button"
-                  className={styles.backButton}
-                  onClick={handleBackToStartup}
-                  aria-label="Back to conversations"
-                  title="Back to conversations"
-                >
-                  <ChevronDownIcon
-                    width="0.85em"
-                    height="0.85em"
-                    style={{ transform: "rotate(90deg)" }}
-                    aria-hidden
-                  />
-                  <span>All Chats</span>
-                </button>
-
-                <div className={styles.conversationTitleDivider} />
-
-                {renameInput === null ? (
-                  <button
-                    type="button"
-                    className={styles.conversationTitleTrigger}
-                    onClick={() => {
-                      if (activeConversation) {
-                        setRenameInput(activeConversation.title ?? "");
-                      }
-                    }}
-                    disabled={!activeConversation}
-                  >
-                    <span className={styles.conversationTitleText}>
-                      {activeConversation?.title || "New Conversation"}
-                    </span>
-                    {activeConversation && (
-                      <PencilIcon
-                        className={styles.conversationTitlePencil}
-                        width="0.85em"
-                        height="0.85em"
-                      />
-                    )}
-                  </button>
-                ) : (
-                  <div className={styles.conversationTitleInputContainer}>
-                    <input
-                      ref={renameInputRef}
-                      type="text"
-                      placeholder="Conversation name"
-                      className={styles.conversationTitleInput}
-                      autoFocus
-                      autoComplete="off"
-                      value={renameInput}
-                      onFocus={(e) => e.target.select()}
-                      onBlur={() => setRenameInput(null)}
-                      onChange={(e) => setRenameInput(e.target.value)}
-                      onKeyDown={handleRenameKeyDown}
-                    />
-                    <IconButton
-                      label="Confirm"
-                      onClick={confirmRename}
-                      onPointerDown={(e) => e.preventDefault()}
-                    >
-                      <CheckIcon width="1em" height="1em" />
-                    </IconButton>
-                    <IconButton
-                      label="Cancel"
-                      onClick={() => renameInputRef.current?.blur()}
-                      onPointerDown={(e) => e.preventDefault()}
-                    >
-                      <CrossIcon width="1em" height="1em" />
-                    </IconButton>
-                  </div>
-                )}
-              </div>
+              <ConversationTitleBar
+                title={activeConversation?.title}
+                hasActiveConversation={Boolean(activeConversation)}
+                onBack={handleBackToStartup}
+                onRename={handleRenameConversation}
+              />
             )}
 
             {viewMode === "startup" ? (
@@ -944,203 +305,60 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
                   onScroll={handleScroll}
                 />
               ) : (
-                <div
-                  className={styles.messages}
-                  ref={messagesRef}
+                <ChatStartupView
+                  chatHistory={chatHistory}
+                  waitingForReply={waitingForReply}
+                  onNewChat={handleOpenNewChatPage}
+                  onSelectConversation={handleSelectConversation}
+                  onDeleteConversation={(conv) => setConversationToDelete(conv)}
+                  scrollRef={messagesRef}
                   onScroll={handleScroll}
-                  data-testid="chat-messages-container"
-                >
-                  <div className={styles.emptyChatContainer}>
-                    <button
-                      type="button"
-                      className={styles.newChatOption}
-                      onClick={handleOpenNewChatPage}
-                      disabled={waitingForReply}
-                      aria-label="Start new conversation"
-                    >
-                      <div className={styles.newChatIconContainer}>
-                        <PlusIcon width="1.1em" height="1.1em" aria-hidden />
-                      </div>
-                      <div className={styles.newChatTextContainer}>
-                        <span className={styles.newChatTitle}>
-                          New Conversation
-                        </span>
-                        <span className={styles.newChatSubtitle}>
-                          Start a fresh chat with the assistant
-                        </span>
-                      </div>
-                    </button>
-
-                    <div className={styles.pastConversationsSection}>
-                      <div className={styles.pastConversationsHeader}>
-                        <span className={styles.pastConversationsTitle}>
-                          Past Conversations
-                        </span>
-                        {chatHistory.length > 0 && (
-                          <span className={styles.pastConversationsCount}>
-                            {chatHistory.length}
-                          </span>
-                        )}
-                      </div>
-
-                      {chatHistory.length === 0 ? (
-                        <div className={styles.emptyHistoryPlaceholder}>
-                          <span className={styles.emptyHistoryTitle}>
-                            No past conversations yet
-                          </span>
-                          <span className={styles.emptyHistoryHint}>
-                            Click New Conversation above to start a chat.
-                          </span>
-                        </div>
-                      ) : (
-                        <div className={styles.pastConversationsList}>
-                          {chatHistory
-                            .slice()
-                            .reverse()
-                            .map((conv) => (
-                              <PastConversationCard
-                                key={conv.id}
-                                conv={conv}
-                                onSelect={() => handleSelectConversation(conv)}
-                                onDelete={() => setConversationToDelete(conv)}
-                                disabled={waitingForReply}
-                              />
-                            ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                />
               )
             ) : messages.length === 0 ? (
-              <div
-                className={styles.newChatCenterWrapper}
-                ref={messagesRef}
-                onScroll={handleScroll}
-                data-testid="new-chat-center-wrapper"
-              >
-                <div className={styles.newChatEmptyState}>
-                  <div className={styles.newChatEmptyIcon}>
-                    <RobotIcon width="2.2em" height="2.2em" />
-                  </div>
-                  <h3 className={styles.newChatEmptyTitle}>New Conversation</h3>
-                  <p className={styles.newChatEmptySubtitle}>
-                    Type a message below to begin chatting with the assistant.
-                  </p>
-                  <div className={styles.newChatInputContainer}>
-                    {renderInputRow(true)}
-                  </div>
-                </div>
-              </div>
+              <NewChatGreeting scrollRef={messagesRef} onScroll={handleScroll}>
+                <ChatInputRow
+                  input={input}
+                  onChangeInput={setInput}
+                  onSendMessage={handleSendMessage}
+                  waitingForReply={waitingForReply}
+                  isClaude={isClaude}
+                  hasOpenAiKey={Boolean(openAiApiKey)}
+                  hasClaudeKey={Boolean(claudeApiKey)}
+                  model={model}
+                  onChangeModel={setModel}
+                  isCentered={true}
+                  autoFocus={true}
+                />
+              </NewChatGreeting>
             ) : (
               <>
-                <div
-                  className={styles.messages}
-                  ref={messagesRef}
+                <ChatMessageList
+                  messages={messages}
+                  scrollRef={messagesRef}
                   onScroll={handleScroll}
-                  data-testid="chat-messages-container"
-                >
-                  {messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={
-                        styles.message +
-                        " " +
-                        (m.role === "user"
-                          ? styles.messageUser
-                          : styles.messageLlm)
-                      }
-                    >
-                      <div
-                        data-testid="chat-message"
-                        className={clsx(
-                          styles.messageBubble,
-                          m.thinking && styles.thinkingBubble,
-                          m.isError && styles.errorBubble,
-                        )}
-                      >
-                        {m.executedTools && m.executedTools.length > 0 && (
-                          <ToolActionList tools={m.executedTools} />
-                        )}
-
-                        {m.committedActions &&
-                          m.committedActions.length > 0 && (
-                            <CommittedActionsList
-                              messageId={m.id}
-                              actions={m.committedActions}
-                              revertingActionId={revertingActionId}
-                              onRevertAction={handleRevertAction}
-                              onReapplyAction={handleReapplyAction}
-                            />
-                          )}
-
-                        {m.thinking ? (
-                          <div className={styles.thinkingWrapper}>
-                            <div className={styles.thinkingContainer}>
-                              <PulseLoader size="8px" spacing="6px" />
-                              <span className={styles.thinkingStatusText}>
-                                {m.statusText || "Thinking..."}
-                              </span>
-                            </div>
-                            {pendingConfirmation && (
-                              <ConfirmationCard
-                                request={pendingConfirmation.request}
-                                onResolve={handleResolveConfirmation}
-                              />
-                            )}
-                          </div>
-                        ) : m.role === "llm" ? (
-                          <ReactMarkdown
-                            remarkPlugins={[remarkGfm, remarkMath]}
-                            rehypePlugins={[
-                              [
-                                rehypeSanitize,
-                                {
-                                  ...defaultSchema,
-                                  attributes: {
-                                    ...defaultSchema.attributes,
-                                    div: [
-                                      ...(defaultSchema.attributes?.div || []),
-                                      ["className", "math", "math-display"],
-                                    ],
-                                    span: [
-                                      ...(defaultSchema.attributes?.span || []),
-                                      ["className", "math", "math-inline"],
-                                    ],
-                                    code: [
-                                      ...(defaultSchema.attributes?.code || []),
-                                      "className",
-                                    ],
-                                  },
-                                },
-                              ],
-                              [rehypeKatex, { output: "mathml" }],
-                            ]}
-                            components={{
-                              code: CodeBlock,
-                              // @ts-expect-error: math is not in Components type
-                              math: MathEquation,
-                            }}
-                          >
-                            {m.text}
-                          </ReactMarkdown>
-                        ) : (
-                          <div className={styles.plainText}>{m.text}</div>
-                        )}
-
-                        {m.role === "llm" && !m.thinking && (
-                          <MessageToolbar
-                            isCopied={copiedMessageId === m.id}
-                            isInfoActive={activeInfoMessage?.id === m.id}
-                            onCopy={() => handleCopyMessage(m.id, m.text)}
-                            onOpenInfo={() => setActiveInfoMessage(m)}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                {renderInputRow(false)}
+                  revertingActionId={revertingActionId}
+                  onRevertAction={handleRevertAction}
+                  onReapplyAction={handleReapplyAction}
+                  pendingConfirmation={pendingConfirmation}
+                  onResolveConfirmation={handleResolveConfirmation}
+                  copiedMessageId={copiedMessageId}
+                  activeInfoMessageId={activeInfoMessage?.id}
+                  onCopyMessage={handleCopyMessage}
+                  onOpenInfo={(m) => setActiveInfoMessage(m)}
+                />
+                <ChatInputRow
+                  input={input}
+                  onChangeInput={setInput}
+                  onSendMessage={handleSendMessage}
+                  waitingForReply={waitingForReply}
+                  isClaude={isClaude}
+                  hasOpenAiKey={Boolean(openAiApiKey)}
+                  hasClaudeKey={Boolean(claudeApiKey)}
+                  model={model}
+                  onChangeModel={setModel}
+                  isCentered={false}
+                />
               </>
             )}
           </div>
