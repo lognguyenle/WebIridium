@@ -27,7 +27,8 @@ import {
 } from "./adapters/anthropicAdapter";
 import {
   callOpenAiApi,
-  type OpenAiExecutionMessage,
+  type OpenAiResponseInputItem,
+  type OpenAiResponseInputMessage,
 } from "./adapters/openAiAdapter";
 import { AVAILABLE_MODELS } from "@/globals/chat";
 
@@ -382,40 +383,51 @@ export const executeHarnessTurn = async (
       },
     };
   } else {
-    // OpenAI Provider
+    // OpenAI Provider via Responses API (POST /v1/responses)
     if (!params.openAiApiKey) {
       throw new Error("OpenAI API key is missing. Please set it in Settings.");
     }
 
-    // Format conversation history for OpenAI
-    const openAiMessages: OpenAiExecutionMessage[] = [
-      { role: "system", content: systemPrompt },
-      ...params.messages.map(
-        (m) =>
-          ({
-            role: m.role === "llm" ? "assistant" : "user",
-            content: m.text,
-          }) as OpenAiExecutionMessage,
-      ),
-    ];
+    // Format conversation history for OpenAI Responses API input
+    const initialInput: OpenAiResponseInputItem[] = params.messages.map(
+      (m) => ({
+        role: m.role === "llm" ? "assistant" : "user",
+        content: m.text,
+      }),
+    );
 
     // Attach verified ground-truth live workbench state to the latest user request turn
     let lastOpenAiUserIdx = -1;
-    for (let i = openAiMessages.length - 1; i >= 0; i--) {
-      if (openAiMessages[i].role === "user") {
+    for (let i = initialInput.length - 1; i >= 0; i--) {
+      const item = initialInput[i];
+      if (
+        item &&
+        typeof item === "object" &&
+        "role" in item &&
+        item.role === "user"
+      ) {
         lastOpenAiUserIdx = i;
         break;
       }
     }
     if (lastOpenAiUserIdx !== -1) {
       const liveState = formatCurrentApplicationState(context);
-      openAiMessages[lastOpenAiUserIdx] = {
-        ...openAiMessages[lastOpenAiUserIdx],
-        content: `${openAiMessages[lastOpenAiUserIdx].content}\n\n[LIVE APPLICATION STATE AT TIME OF REQUEST]:\n${liveState}`,
+      const currentItem = initialInput[
+        lastOpenAiUserIdx
+      ] as OpenAiResponseInputMessage;
+      const existingContent =
+        typeof currentItem.content === "string"
+          ? currentItem.content
+          : Array.isArray(currentItem.content)
+            ? currentItem.content.map((c) => c.text || "").join("\n")
+            : "";
+      initialInput[lastOpenAiUserIdx] = {
+        ...currentItem,
+        content: `${existingContent}\n\n[LIVE APPLICATION STATE AT TIME OF REQUEST]:\n${liveState}`,
       };
     }
 
-    let currentMessages: OpenAiExecutionMessage[] = [...openAiMessages];
+    let currentInput: OpenAiResponseInputItem[] = [...initialInput];
     const turnDebugs: AgentTurnDebug[] = [];
     let turnCount = 0;
     let stepCount = 0;
@@ -436,7 +448,8 @@ export const executeHarnessTurn = async (
       const turn = await callOpenAiApi({
         apiKey: params.openAiApiKey,
         model: params.model,
-        messages: currentMessages,
+        instructions: systemPrompt,
+        input: currentInput,
         tools,
       });
       const turnDurationMs = Date.now() - turnStart;
@@ -464,7 +477,7 @@ export const executeHarnessTurn = async (
 
       // Execute requested tools
       const turnExecutedTools: ExecutedToolRecord[] = [];
-      const toolResultMessages: OpenAiExecutionMessage[] = [];
+      const toolResultItems: OpenAiResponseInputItem[] = [];
       for (const call of turn.toolCalls) {
         stepCount++;
         const toolDef = tools.find((t) => t.name === call.name);
@@ -529,10 +542,10 @@ export const executeHarnessTurn = async (
               };
               executedTools.push(record);
               turnExecutedTools.push(record);
-              toolResultMessages.push({
-                role: "tool",
-                tool_call_id: call.id,
-                content: JSON.stringify(declineResult),
+              toolResultItems.push({
+                type: "function_call_output",
+                call_id: call.id,
+                output: JSON.stringify(declineResult),
               });
               continue;
             }
@@ -567,10 +580,10 @@ export const executeHarnessTurn = async (
             };
             executedTools.push(record);
             turnExecutedTools.push(record);
-            toolResultMessages.push({
-              role: "tool",
-              tool_call_id: call.id,
-              content: JSON.stringify(result),
+            toolResultItems.push({
+              type: "function_call_output",
+              call_id: call.id,
+              output: JSON.stringify(result),
             });
           } catch (err: unknown) {
             const errorResult = {
@@ -591,10 +604,10 @@ export const executeHarnessTurn = async (
             };
             executedTools.push(record);
             turnExecutedTools.push(record);
-            toolResultMessages.push({
-              role: "tool",
-              tool_call_id: call.id,
-              content: JSON.stringify(errorResult),
+            toolResultItems.push({
+              type: "function_call_output",
+              call_id: call.id,
+              output: JSON.stringify(errorResult),
             });
           }
         }
@@ -613,11 +626,28 @@ export const executeHarnessTurn = async (
         toolExecutions: turnExecutedTools,
       });
 
-      currentMessages = [
-        ...currentMessages,
-        turn.rawMessage,
-        ...toolResultMessages,
-      ];
+      const outputItemsToAdd: OpenAiResponseInputItem[] = [];
+      if (turn.rawOutputItems.length > 0) {
+        outputItemsToAdd.push(...turn.rawOutputItems);
+      } else {
+        if (turn.text) {
+          outputItemsToAdd.push({
+            role: "assistant",
+            content: turn.text,
+          });
+        }
+        for (const c of turn.toolCalls) {
+          outputItemsToAdd.push({
+            type: "function_call",
+            id: c.id,
+            call_id: c.id,
+            name: c.name,
+            arguments: JSON.stringify(c.arguments),
+          });
+        }
+      }
+
+      currentInput = [...currentInput, ...outputItemsToAdd, ...toolResultItems];
 
       if (turn.text) {
         finalReply = turn.text;

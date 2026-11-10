@@ -740,5 +740,137 @@ describe("executeHarnessTurn multi-turn action orchestration", () => {
       );
       expect(typeof result.debugInfo?.turns[0].durationMs).toBe("number");
     });
+
+    it("uses the OpenAI Responses API (POST /v1/responses) with native input/output schemas", async () => {
+      let callCount = 0;
+      const fetchCalls: Array<{ url: string; body: any }> = [];
+
+      global.fetch = vi.fn().mockImplementation((url: string, opts: any) => {
+        callCount++;
+        fetchCalls.push({ url, body: JSON.parse(opts.body) });
+        if (callCount === 1) {
+          // Turn 1: Model emits function_call item
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                id: "resp_001",
+                created_at: 1762780000,
+                model: "gpt-5.4-mini-2026",
+                output: [
+                  {
+                    id: "fc_item_1",
+                    type: "function_call",
+                    call_id: "call_abc123",
+                    name: "tool_alpha",
+                    arguments: '{"param": 42}',
+                  },
+                ],
+                usage: {
+                  input_tokens: 85,
+                  output_tokens: 35,
+                  total_tokens: 120,
+                  input_tokens_details: { cached_tokens: 15 },
+                  output_tokens_details: { reasoning_tokens: 20 },
+                },
+              }),
+          });
+        } else {
+          // Turn 2: Model returns message output
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                id: "resp_002",
+                created_at: 1762780005,
+                model: "gpt-5.4-mini-2026",
+                output: [
+                  {
+                    id: "msg_item_1",
+                    type: "message",
+                    role: "assistant",
+                    content: [
+                      {
+                        type: "output_text",
+                        text: "Tool alpha completed with param 42.",
+                      },
+                    ],
+                  },
+                ],
+                output_text: "Tool alpha completed with param 42.",
+                usage: {
+                  input_tokens: 140,
+                  output_tokens: 25,
+                  total_tokens: 165,
+                  input_tokens_details: { cached_tokens: 20 },
+                },
+              }),
+          });
+        }
+      });
+
+      const dummyTool: AgentTool = {
+        name: "tool_alpha",
+        description: "Executes alpha action",
+        parameters: {
+          type: "object",
+          properties: { param: { type: "number" } },
+        },
+        execute: () => ({ success: true, message: "Alpha done" }),
+      };
+
+      const result = await executeHarnessTurn({
+        model: "gpt-5.4-mini",
+        openAiApiKey: "sk-test-openai",
+        messages: [{ role: "user", text: "Execute alpha with 42" }],
+        tools: [dummyTool],
+        context: mockContext,
+        requireConfirmation: false,
+      });
+
+      // 1. Verify URL is https://api.openai.com/v1/responses
+      expect(fetchCalls[0].url).toBe("https://api.openai.com/v1/responses");
+      expect(fetchCalls[1].url).toBe("https://api.openai.com/v1/responses");
+
+      // 2. Verify payload structure in round 1
+      expect(fetchCalls[0].body.model).toBe("gpt-5.4-mini");
+      expect(fetchCalls[0].body.instructions).toBeDefined();
+      expect(fetchCalls[0].body.max_output_tokens).toBe(2048);
+      expect(fetchCalls[0].body.tools).toEqual([
+        {
+          type: "function",
+          name: "tool_alpha",
+          description: "Executes alpha action",
+          parameters: {
+            type: "object",
+            properties: { param: { type: "number" } },
+          },
+        },
+      ]);
+      expect(fetchCalls[0].body.input[0].role).toBe("user");
+
+      // 3. Verify payload structure in round 2 has function_call_output
+      const secondInput = fetchCalls[1].body.input;
+      const toolOutputItem = secondInput.find(
+        (i: any) => i.type === "function_call_output",
+      );
+      expect(toolOutputItem).toBeDefined();
+      expect(toolOutputItem.call_id).toBe("call_abc123");
+      expect(JSON.parse(toolOutputItem.output).success).toBe(true);
+
+      // 4. Verify aggregated results and metadata
+      expect(result.reply).toBe("Tool alpha completed with param 42.");
+      expect(result.timestamp).toBe(1762780005 * 1000);
+      expect(result.model).toBe("gpt-5.4-mini-2026");
+      expect(result.usage).toEqual({
+        promptTokens: 225, // 85 + 140
+        completionTokens: 60, // 35 + 25
+        totalTokens: 285,
+        cachedTokens: 35, // 15 + 20
+        reasoningTokens: 20,
+      });
+      expect(result.debugInfo?.totalTurns).toBe(2);
+      expect(result.debugInfo?.totalSteps).toBe(1);
+    });
   });
 });

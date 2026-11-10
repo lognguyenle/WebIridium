@@ -1,28 +1,97 @@
 /**
- * OpenAI adapter with function calling / tool use support.
+ * OpenAI adapter for the Responses API (POST /v1/responses).
+ * Supports native multi-turn input items, server/stateless function calling,
+ * instructions, and detailed token usage metrics.
+ *
+ * @see https://developers.openai.com/api/reference/resources/responses
  */
 
 import { type AgentTool, type ToolCall, type TokenUsage } from "../types";
 
-export interface OpenAiExecutionMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  content?: string | null;
-  name?: string;
-  tool_call_id?: string;
-  tool_calls?: Array<{
-    id: string;
-    type: "function";
-    function: {
-      name: string;
-      arguments: string;
-    };
-  }>;
+export interface OpenAiMessageContentPart {
+  type?: string;
+  text?: string;
+  [key: string]: unknown;
 }
 
-export interface OpenAiChatCompletionResponse {
+export interface OpenAiResponseInputMessage {
+  role: "user" | "assistant" | "system";
+  content: string | OpenAiMessageContentPart[];
+  [key: string]: unknown;
+}
+
+export interface OpenAiResponseFunctionCallItem {
+  type: "function_call";
   id?: string;
-  created?: number;
+  call_id: string;
+  name: string;
+  arguments: string;
+  status?: string;
+  [key: string]: unknown;
+}
+
+export interface OpenAiResponseFunctionCallOutputItem {
+  type: "function_call_output";
+  call_id: string;
+  output: string;
+  [key: string]: unknown;
+}
+
+export interface OpenAiResponseOutputItem {
+  id?: string;
+  type?: string;
+  role?: string;
+  status?: string;
+  name?: string;
+  call_id?: string;
+  arguments?: string;
+  content?: Array<{
+    type?: string;
+    text?: string;
+  }>;
+  [key: string]: unknown;
+}
+
+export type OpenAiResponseInputItem =
+  | OpenAiResponseInputMessage
+  | OpenAiResponseFunctionCallItem
+  | OpenAiResponseFunctionCallOutputItem
+  | OpenAiResponseOutputItem
+  | Record<string, unknown>;
+
+// Backward-compatible type alias
+export type OpenAiExecutionMessage = OpenAiResponseInputItem;
+
+export interface OpenAiResponsesApiResponse {
+  id?: string;
+  object?: string;
+  created_at?: number;
+  created?: number; // legacy fallback
+  status?: string;
   model?: string;
+  output?: OpenAiResponseOutputItem[];
+  output_text?: string;
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    total_tokens?: number;
+    input_tokens_details?: {
+      cached_tokens?: number;
+    };
+    output_tokens_details?: {
+      reasoning_tokens?: number;
+    };
+    // Legacy Chat Completion fallbacks
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    prompt_tokens_details?: {
+      cached_tokens?: number;
+    };
+    completion_tokens_details?: {
+      reasoning_tokens?: number;
+    };
+  };
+  // Backward compatibility with legacy mocks
   choices?: Array<{
     message?: {
       role: "assistant";
@@ -38,61 +107,106 @@ export interface OpenAiChatCompletionResponse {
     };
     finish_reason?: string;
   }>;
-  usage?: {
-    prompt_tokens?: number;
-    completion_tokens?: number;
-    total_tokens?: number;
-    prompt_tokens_details?: {
-      cached_tokens?: number;
-    };
-    completion_tokens_details?: {
-      reasoning_tokens?: number;
-    };
-  };
-  output?: Array<{
-    type?: string;
-    content?: Array<{
-      text?: string;
-    }>;
-  }>;
 }
+
+// Backward-compatible type alias
+export type OpenAiChatCompletionResponse = OpenAiResponsesApiResponse;
 
 export interface OpenAiCallResult {
   text: string;
   toolCalls: ToolCall[];
-  rawMessage: OpenAiExecutionMessage;
+  rawOutputItems: OpenAiResponseOutputItem[];
+  rawMessage: {
+    role: "assistant";
+    content: string;
+  };
   usage?: TokenUsage;
   timestamp: number;
   model?: string;
+  responseId?: string;
 }
 
-export const callOpenAiApi = async (params: {
+export interface CallOpenAiParams {
   apiKey: string;
   model: string;
-  messages: OpenAiExecutionMessage[];
+  instructions?: string;
+  input?: OpenAiResponseInputItem[];
+  // Backward compatibility if callers pass legacy messages array
+  messages?: Array<{
+    role: "system" | "user" | "assistant" | "tool";
+    content?: string | null;
+    name?: string;
+    tool_call_id?: string;
+    tool_calls?: Array<{
+      id: string;
+      type: "function";
+      function: {
+        name: string;
+        arguments: string;
+      };
+    }>;
+  }>;
   tools?: AgentTool[];
+  maxOutputTokens?: number;
   maxTokens?: number;
-}): Promise<OpenAiCallResult> => {
+}
+
+export const callOpenAiApi = async (
+  params: CallOpenAiParams,
+): Promise<OpenAiCallResult> => {
+  // In the Responses API, tools use a flat structure: { type: "function", name, description, parameters }
   const openAiTools = params.tools?.map((tool) => ({
-    type: "function",
-    function: {
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters,
-    },
+    type: "function" as const,
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters,
   }));
+
+  // Resolve instructions and input items
+  let resolvedInstructions = params.instructions;
+  let resolvedInput: OpenAiResponseInputItem[] = params.input
+    ? [...params.input]
+    : [];
+
+  if (!params.input && params.messages) {
+    resolvedInput = [];
+    for (const m of params.messages) {
+      if (m.role === "system") {
+        if (!resolvedInstructions) {
+          resolvedInstructions = m.content || "";
+        }
+      } else if (m.role === "tool") {
+        resolvedInput.push({
+          type: "function_call_output",
+          call_id: m.tool_call_id || "",
+          output: m.content || "",
+        });
+      } else {
+        resolvedInput.push({
+          role: m.role,
+          content: m.content || "",
+        });
+      }
+    }
+  }
 
   const payload: Record<string, unknown> = {
     model: params.model,
-    messages: params.messages,
-    max_completion_tokens: params.maxTokens ?? 2048,
+    input: resolvedInput,
   };
+
+  if (resolvedInstructions) {
+    payload.instructions = resolvedInstructions;
+  }
+
+  const maxOutput = params.maxOutputTokens ?? params.maxTokens ?? 2048;
+  payload.max_output_tokens = maxOutput;
 
   if (openAiTools && openAiTools.length > 0) {
     payload.tools = openAiTools;
   }
 
-  const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+  const resp = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -103,38 +217,86 @@ export const callOpenAiApi = async (params: {
 
   if (!resp.ok) {
     const errorBody = await resp.text();
-    throw new Error(`OpenAI error (${resp.status}): ${errorBody}`);
+    throw new Error(
+      `OpenAI Responses API error (${resp.status}): ${errorBody}`,
+    );
   }
 
-  const data = (await resp.json()) as OpenAiChatCompletionResponse;
-  const legacyContent = data.output?.find((i) => i.type === "message")
-    ?.content?.[0]?.text;
-  const choice = data.choices?.[0];
-  const message = choice?.message;
+  const data = (await resp.json()) as OpenAiResponsesApiResponse;
 
-  const rawToolCalls = message?.tool_calls ?? [];
+  const rawOutputItems: OpenAiResponseOutputItem[] = data.output ?? [];
   const parsedToolCalls: ToolCall[] = [];
 
-  for (const call of rawToolCalls) {
-    let parsedArgs: Record<string, unknown> = {};
-    try {
-      parsedArgs = JSON.parse(call.function.arguments || "{}") as Record<
-        string,
-        unknown
-      >;
-    } catch {
-      parsedArgs = { raw: call.function.arguments };
-    }
+  // 1. Extract tool calls from Responses API `output` items
+  for (const item of rawOutputItems) {
+    if (item.type === "function_call" && item.name) {
+      let parsedArgs: Record<string, unknown> = {};
+      try {
+        parsedArgs = JSON.parse(item.arguments || "{}") as Record<
+          string,
+          unknown
+        >;
+      } catch {
+        parsedArgs = { raw: item.arguments };
+      }
 
-    parsedToolCalls.push({
-      id: call.id,
-      name: call.function.name,
-      arguments: parsedArgs,
-    });
+      parsedToolCalls.push({
+        id: item.call_id || item.id || `call_${Date.now()}`,
+        name: item.name,
+        arguments: parsedArgs,
+      });
+    }
   }
 
+  // Fallback to choices[0].message.tool_calls if output was not provided in mock
+  if (parsedToolCalls.length === 0 && data.choices?.[0]?.message?.tool_calls) {
+    for (const call of data.choices[0].message.tool_calls) {
+      let parsedArgs: Record<string, unknown> = {};
+      try {
+        parsedArgs = JSON.parse(call.function.arguments || "{}") as Record<
+          string,
+          unknown
+        >;
+      } catch {
+        parsedArgs = { raw: call.function.arguments };
+      }
+
+      parsedToolCalls.push({
+        id: call.id,
+        name: call.function.name,
+        arguments: parsedArgs,
+      });
+    }
+  }
+
+  // 2. Extract text from Responses API output_text or message content
+  let text = "";
+  if (typeof data.output_text === "string" && data.output_text.trim()) {
+    text = data.output_text.trim();
+  } else {
+    const textParts: string[] = [];
+    for (const item of rawOutputItems) {
+      if (item.type === "message" && Array.isArray(item.content)) {
+        for (const c of item.content) {
+          if (typeof c.text === "string" && c.text) {
+            textParts.push(c.text);
+          }
+        }
+      }
+    }
+    text = textParts.join("\n\n").trim();
+  }
+
+  // Fallback to choices[0].message.content if text was not in output
+  if (!text && data.choices?.[0]?.message?.content) {
+    text = data.choices[0].message.content.trim();
+  }
+
+  // 3. Extract timestamp (created_at is Unix seconds)
   let timestamp = Date.now();
-  if (typeof data.created === "number" && data.created > 0) {
+  if (typeof data.created_at === "number" && data.created_at > 0) {
+    timestamp = data.created_at * 1000;
+  } else if (typeof data.created === "number" && data.created > 0) {
     timestamp = data.created * 1000;
   } else {
     const dateHeader = resp.headers?.get?.("date");
@@ -146,13 +308,20 @@ export const callOpenAiApi = async (params: {
     }
   }
 
-  const promptTokens = data.usage?.prompt_tokens ?? 0;
-  const completionTokens = data.usage?.completion_tokens ?? 0;
+  // 4. Extract token usage (input_tokens / output_tokens)
+  const promptTokens =
+    data.usage?.input_tokens ?? data.usage?.prompt_tokens ?? 0;
+  const completionTokens =
+    data.usage?.output_tokens ?? data.usage?.completion_tokens ?? 0;
   const totalTokens =
     data.usage?.total_tokens ?? promptTokens + completionTokens;
-  const cachedTokens = data.usage?.prompt_tokens_details?.cached_tokens;
+  const cachedTokens =
+    data.usage?.input_tokens_details?.cached_tokens ??
+    data.usage?.prompt_tokens_details?.cached_tokens;
   const reasoningTokens =
+    data.usage?.output_tokens_details?.reasoning_tokens ??
     data.usage?.completion_tokens_details?.reasoning_tokens;
+
   const usage: TokenUsage | undefined = data.usage
     ? {
         promptTokens,
@@ -164,14 +333,16 @@ export const callOpenAiApi = async (params: {
     : undefined;
 
   return {
-    text: message?.content ?? legacyContent ?? "",
+    text,
     toolCalls: parsedToolCalls,
-    rawMessage: (message ?? {
+    rawOutputItems,
+    rawMessage: {
       role: "assistant",
-      content: "",
-    }) as OpenAiExecutionMessage,
+      content: text,
+    },
     usage,
     timestamp,
     model: data.model || params.model,
+    responseId: data.id,
   };
 };
