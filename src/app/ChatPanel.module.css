@@ -983,6 +983,25 @@
   flex-direction: column;
   gap: 8px;
   margin-bottom: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent)
+    transparent;
+  padding-right: 4px;
+}
+
+.toolActionList::-webkit-scrollbar {
+  width: 8px;
+}
+
+.toolActionList::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.toolActionList::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent);
+  border-radius: 4px;
 }
 
 .toolActionsSummary {
@@ -1556,7 +1575,24 @@
   word-break: break-all;
   max-height: 220px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent)
+    transparent;
   color: var(--color-layer1-fg);
+}
+
+.debugCodeBlock::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.debugCodeBlock::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.debugCodeBlock::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent);
+  border-radius: 3px;
 }
 
 .turnList {
@@ -1564,6 +1600,24 @@
   flex-direction: column;
   gap: var(--spacing-2);
   padding: var(--spacing-2);
+  max-height: 320px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent)
+    transparent;
+}
+
+.turnList::-webkit-scrollbar {
+  width: 8px;
+}
+
+.turnList::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.turnList::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent);
+  border-radius: 4px;
 }
 
 .turnCard {
@@ -2168,6 +2222,7 @@
   padding: 12px 16px;
   background: var(--color-layer2-bg);
   border-bottom: 1px solid var(--color-layer2-border);
+  flex-shrink: 0;
 }
 
 .infoModalTitle {
@@ -2207,6 +2262,21 @@
   flex-direction: column;
   gap: 16px;
   scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent)
+    transparent;
+}
+
+.infoModalBody::-webkit-scrollbar {
+  width: 8px;
+}
+
+.infoModalBody::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.infoModalBody::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent);
+  border-radius: 4px;
 }
 
 .infoMetaGrid {
@@ -2347,6 +2417,25 @@
   background: var(--color-layer1-bg);
   border-top: 1px solid var(--color-layer2-border);
   min-width: 0;
+  max-height: 420px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent)
+    transparent;
+}
+
+.modalDebugContent::-webkit-scrollbar {
+  width: 8px;
+}
+
+.modalDebugContent::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.modalDebugContent::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent);
+  border-radius: 4px;
 }
 
 .emptyDebugState {
@@ -2363,6 +2452,7 @@
   padding: 10px 16px;
   background: var(--color-layer2-bg);
   border-top: 1px solid var(--color-layer2-border);
+  flex-shrink: 0;
 }
 
 .infoModalDismissBtn {

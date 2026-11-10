@@ -22,6 +22,7 @@ export const MessageInfoModal = ({
   showDebugDetails,
   onClose,
 }: MessageInfoModalProps) => {
+  const [isDebugExpanded, setIsDebugExpanded] = useState(showDebugDetails);
   const [copiedInfoSnippet, setCopiedInfoSnippet] = useState<string | null>(
     null,
   );
@@ -205,7 +206,8 @@ export const MessageInfoModal = ({
 
           <details
             className={styles.modalDebugDropdown}
-            open={showDebugDetails}
+            open={isDebugExpanded}
+            onToggle={(e) => setIsDebugExpanded(e.currentTarget.open)}
           >
             <summary className={styles.modalDebugSummary}>
               <div className={styles.modalDebugSummaryLeft}>
