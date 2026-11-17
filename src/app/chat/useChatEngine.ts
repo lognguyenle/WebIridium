@@ -2,19 +2,71 @@ import { useState } from "react";
 import { getVerboseError } from "@/features/chat/errorUtils";
 import {
   executeHarnessTurn,
+  HarnessTurnError,
   type ConfirmationRequest,
   type CommittedActionRecord,
+  type ExecutedToolRecord,
+  type OrchestratorParams,
   simulationTools,
   assembleAgentSystemPrompt,
 } from "@/features/chat/harness";
+import { activeProjectFileAtom } from "@/globals/project";
+import type { ProviderId } from "@/globals/chat";
+import type { ApiKeys } from "./providerMeta";
 import type { Message } from "./types";
+
+/**
+ * Build action cards from tools that actually ran and succeeded. Cards are
+ * only created after execution, so a failed action never shows "Committed".
+ */
+export const toCommittedActions = (
+  executedTools: ExecutedToolRecord[],
+  existing: CommittedActionRecord[] = [],
+): CommittedActionRecord[] => {
+  const existingActionIds = new Set(existing.map((a) => a.id));
+  const created = executedTools
+    .filter(
+      (t) =>
+        !existingActionIds.has(t.id) &&
+        t.result &&
+        t.result.success !== false &&
+        (Boolean(t.revertData) ||
+          (Array.isArray(t.changes) && t.changes.length > 0)),
+    )
+    .map((t) => ({
+      id: t.id,
+      toolName: t.name,
+      arguments: t.arguments,
+      description: t.description || `Execute ${t.name}`,
+      changes: t.changes,
+      consequences: t.consequences,
+      status: "committed" as const,
+      timestamp: Date.now(),
+      revertData: t.revertData,
+      projectId: t.projectId ?? null,
+    }));
+  return [...existing, ...created];
+};
+
+/**
+ * Revert / re-apply are only safe in the project the action was applied to.
+ * Actions without a recorded project (legacy or imported) are never actionable.
+ */
+export const isActionInProject = (
+  action: CommittedActionRecord,
+  currentProjectId: string | null | undefined,
+): boolean =>
+  Boolean(action.projectId) &&
+  Boolean(currentProjectId) &&
+  action.projectId === currentProjectId;
 
 export interface UseChatEngineOptions {
   model: string;
-  openAiApiKey: string | null;
-  claudeApiKey: string | null;
-  isClaude: boolean;
+  /** Provider of the selected model. */
+  provider: ProviderId;
+  apiKeys: ApiKeys;
   systemPrompt: string;
+  maxOutputTokens?: OrchestratorParams["maxOutputTokens"];
   confirmToolActions: boolean;
   toolContext: Parameters<typeof assembleAgentSystemPrompt>[0];
   onSaveConversation: (messages: Message[]) => void;
@@ -22,10 +74,10 @@ export interface UseChatEngineOptions {
 
 export const useChatEngine = ({
   model,
-  openAiApiKey,
-  claudeApiKey,
-  isClaude,
+  provider,
+  apiKeys,
   systemPrompt,
+  maxOutputTokens,
   confirmToolActions,
   toolContext,
   onSaveConversation,
@@ -45,45 +97,55 @@ export const useChatEngine = ({
     if (!pendingConfirmation) return;
     const { request, resolve, messageId } = pendingConfirmation;
 
-    const actionRecord: CommittedActionRecord = {
-      id: request.id || `action-${Date.now()}`,
-      toolName: request.toolName,
-      arguments: request.arguments,
-      description: request.description,
-      changes: request.changes,
-      consequences: request.consequences,
-      status: approved ? "committed" : "discarded",
-      timestamp: Date.now(),
-      revertData: request.revertData,
-    };
+    // Approved actions get their card only once they have actually executed
+    // (see toCommittedActions). Declined ones are recorded right away.
+    if (!approved) {
+      const actionRecord: CommittedActionRecord = {
+        id: request.id || `action-${Date.now()}`,
+        toolName: request.toolName,
+        arguments: request.arguments,
+        description: request.description,
+        changes: request.changes,
+        consequences: request.consequences,
+        status: "discarded",
+        timestamp: Date.now(),
+      };
 
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === messageId
-          ? {
-              ...m,
-              committedActions: [...(m.committedActions || []), actionRecord],
-            }
-          : m,
-      ),
-    );
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? {
+                ...m,
+                committedActions: [...(m.committedActions || []), actionRecord],
+              }
+            : m,
+        ),
+      );
+    }
 
     resolve(approved);
     setPendingConfirmation(null);
   };
+
+  const getCurrentProjectId = () => toolContext.get(activeProjectFileAtom);
 
   const handleRevertAction = async (messageId: string, actionId: string) => {
     const msg = messages.find((m) => m.id === messageId);
     if (!msg || !msg.committedActions) return;
     const action = msg.committedActions.find((a) => a.id === actionId);
     if (!action || !action.revertData) return;
+    if (!isActionInProject(action, getCurrentProjectId())) return;
 
     const tool = simulationTools.find((t) => t.name === action.toolName);
     if (!tool || !tool.revert) return;
 
     setRevertingActionId(actionId);
     try {
-      await tool.revert(action.revertData, toolContext);
+      const result = await tool.revert(action.revertData, toolContext);
+      if (result && result.success === false) {
+        console.error("Failed to revert action:", result.message);
+        return;
+      }
 
       const updatedMessages = messages.map((m) =>
         m.id === messageId
@@ -109,13 +171,18 @@ export const useChatEngine = ({
     if (!msg || !msg.committedActions) return;
     const action = msg.committedActions.find((a) => a.id === actionId);
     if (!action) return;
+    if (!isActionInProject(action, getCurrentProjectId())) return;
 
     const tool = simulationTools.find((t) => t.name === action.toolName);
     if (!tool) return;
 
     setRevertingActionId(actionId);
     try {
-      await tool.execute(action.arguments, toolContext);
+      const result = await tool.execute(action.arguments, toolContext);
+      if (result && result.success === false) {
+        console.error("Failed to re-apply action:", result.message);
+        return;
+      }
 
       const updatedMessages = messages.map((m) =>
         m.id === messageId
@@ -141,8 +208,7 @@ export const useChatEngine = ({
     if (!trimmed) return;
     if (waitingForReply) return;
 
-    if (isClaude && !claudeApiKey) return;
-    if (!isClaude && !openAiApiKey) return;
+    if (!apiKeys[provider]) return;
 
     const now = Date.now();
     const userMsg: Message = {
@@ -169,16 +235,20 @@ export const useChatEngine = ({
     try {
       const harnessResult = await executeHarnessTurn({
         model,
-        openAiApiKey,
-        claudeApiKey,
+        openAiApiKey: apiKeys.openai,
+        claudeApiKey: apiKeys.anthropic,
+        geminiApiKey: apiKeys.google,
         context: toolContext,
+        // Error bubbles are UI-only; sending them would make the model treat
+        // raw API errors as things it said.
         messages: newMessages
-          .filter((m) => !m.thinking)
+          .filter((m) => !m.thinking && !m.isError)
           .map((m) => ({ role: m.role, text: m.text })),
         promptOptions: {
           userSystemPrompt: systemPrompt,
           includeModelContext: true,
         },
+        maxOutputTokens,
         requireConfirmation: confirmToolActions,
         onConfirmAction: (request) =>
           new Promise<boolean>((resolve) => {
@@ -206,37 +276,10 @@ export const useChatEngine = ({
         const finalized = prev.map((m) => {
           if (m.id !== placeholderId) return m;
 
-          const existingActionIds = new Set(
-            (m.committedActions || []).map((a) => a.id),
+          const allCommittedActions = toCommittedActions(
+            harnessResult.executedTools || [],
+            m.committedActions,
           );
-
-          const autoCommittedActions: CommittedActionRecord[] = (
-            harnessResult.executedTools || []
-          )
-            .filter(
-              (t) =>
-                !existingActionIds.has(t.id) &&
-                t.result &&
-                t.result.success !== false &&
-                (Boolean(t.revertData) ||
-                  (Array.isArray(t.changes) && t.changes.length > 0)),
-            )
-            .map((t) => ({
-              id: t.id,
-              toolName: t.name,
-              arguments: t.arguments,
-              description: t.description || `Execute ${t.name}`,
-              changes: t.changes,
-              consequences: t.consequences,
-              status: "committed" as const,
-              timestamp: Date.now(),
-              revertData: t.revertData,
-            }));
-
-          const allCommittedActions = [
-            ...(m.committedActions || []),
-            ...autoCommittedActions,
-          ];
 
           return {
             ...m,
@@ -253,36 +296,64 @@ export const useChatEngine = ({
         return finalized;
       });
     } catch (err: unknown) {
+      // If the turn failed after some tools already changed the app, keep
+      // their action cards so those changes can still be rolled back.
+      const partial = err instanceof HarnessTurnError ? err.partial : undefined;
+      // A saved limit above the model's own maximum makes every request fail
+      // with a 400, so point the user at the setting.
+      const customLimit = maxOutputTokens?.[provider];
+      const verboseError = getVerboseError(err);
+      const errorText =
+        verboseError +
+        (customLimit && /\b400\b/.test(verboseError)
+          ? `\n\nYour Max Output Tokens setting (${customLimit.toLocaleString()}) may be above this model's limit. Try resetting it in Settings.`
+          : "");
       setMessages((prev) => {
         const errorTimestamp = Date.now();
-        const finalized = prev.map((m) =>
-          m.id === placeholderId
-            ? {
-                ...m,
-                text: getVerboseError(err),
-                thinking: false,
-                isError: true,
-                timestamp: errorTimestamp,
-                debugInfo: {
-                  provider: isClaude
-                    ? ("anthropic" as const)
-                    : ("openai" as const),
-                  model,
-                  systemPrompt: assembleAgentSystemPrompt(toolContext, {
-                    userSystemPrompt: systemPrompt,
-                    includeModelContext: true,
-                  }),
-                  initialMessages: newMessages
-                    .filter((m) => !m.thinking)
-                    .map((m) => ({ role: m.role, text: m.text })),
-                  totalTurns: 0,
-                  totalSteps: 0,
-                  timestamp: errorTimestamp,
-                  turns: [],
-                },
-              }
-            : m,
-        );
+        const finalized = prev.map((m) => {
+          if (m.id !== placeholderId) return m;
+          if (partial) {
+            const allCommittedActions = toCommittedActions(
+              partial.executedTools,
+              m.committedActions,
+            );
+            return {
+              ...m,
+              text: `${errorText}\n\nThe request stopped partway through. Actions that already ran are listed above and can be reverted.`,
+              thinking: false,
+              isError: true,
+              timestamp: errorTimestamp,
+              executedTools: partial.executedTools,
+              committedActions:
+                allCommittedActions.length > 0
+                  ? allCommittedActions
+                  : undefined,
+              debugInfo: partial.debugInfo,
+            };
+          }
+          return {
+            ...m,
+            text: errorText,
+            thinking: false,
+            isError: true,
+            timestamp: errorTimestamp,
+            debugInfo: {
+              provider,
+              model,
+              systemPrompt: assembleAgentSystemPrompt(toolContext, {
+                userSystemPrompt: systemPrompt,
+                includeModelContext: true,
+              }),
+              initialMessages: newMessages
+                .filter((m) => !m.thinking)
+                .map((m) => ({ role: m.role, text: m.text })),
+              totalTurns: 0,
+              totalSteps: 0,
+              timestamp: errorTimestamp,
+              turns: [],
+            },
+          };
+        });
         onSaveConversation(finalized);
         return finalized;
       });

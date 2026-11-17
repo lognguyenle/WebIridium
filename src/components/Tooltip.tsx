@@ -16,16 +16,25 @@ export const TooltipProvider = ({ children }: TooltipProviderProps) => {
 export interface TooltipProps {
   text: string;
   side?: RadixTooltip.TooltipContentProps["side"];
+  /** Extra class for the tooltip bubble, e.g. to allow a wider max-width. */
+  className?: string;
   children: React.ReactNode;
 }
 
-export const Tooltip = ({ text, side = "bottom", children }: TooltipProps) => {
+export const Tooltip = ({
+  text,
+  side = "bottom",
+  className,
+  children,
+}: TooltipProps) => {
   return (
     <RadixTooltip.Root>
       <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
       <RadixTooltip.Portal>
         <RadixTooltip.Content
-          className={styles.content}
+          className={
+            className ? `${styles.content} ${className}` : styles.content
+          }
           side={side}
           sideOffset={4}
         >

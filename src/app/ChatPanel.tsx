@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAtom, useSetAtom, useStore } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
+import { activeProjectFileAtom } from "@/globals/project";
 import clsx from "clsx";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -14,9 +15,14 @@ import {
   deleteConversationAtom,
   openAiApiKeyAtom,
   claudeApiKeyAtom,
+  geminiApiKeyAtom,
+  geminiMaxOutputTokensAtom,
+  getModelProvider,
+  type ProviderId,
   systemPromptAtom,
+  claudeMaxOutputTokensAtom,
+  openAiMaxOutputTokensAtom,
   modelAtom,
-  AVAILABLE_MODELS,
   confirmToolActionsAtom,
   showDebugDetailsAtom,
   type ChatConversation,
@@ -26,7 +32,8 @@ import PanelTitle from "../components/PanelTitle";
 import PulseLoader from "../components/PulseLoader";
 import { Tooltip } from "@/components/Tooltip";
 import IconButton from "@/components/IconButton";
-import Select from "@/components/input/Select";
+import ModelPicker from "./chat/ModelPicker";
+import { PROVIDER_META, type ApiKeys } from "./chat/providerMeta";
 
 import SettingsIcon from "@/assets/icons/SettingsIcon.svg?react";
 import PlusIcon from "@/assets/icons/PlusIcon.svg?react";
@@ -72,10 +79,37 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
 
   const [openAiApiKey, setOpenAiApiKey] = useAtom(openAiApiKeyAtom);
   const [claudeApiKey, setClaudeApiKey] = useAtom(claudeApiKeyAtom);
+  const [geminiApiKey, setGeminiApiKey] = useAtom(geminiApiKeyAtom);
+  const apiKeys: ApiKeys = useMemo(
+    () => ({
+      openai: openAiApiKey,
+      anthropic: claudeApiKey,
+      google: geminiApiKey,
+    }),
+    [openAiApiKey, claudeApiKey, geminiApiKey],
+  );
+  const setApiKey = useCallback(
+    (provider: ProviderId, key: string | null) => {
+      if (provider === "anthropic") setClaudeApiKey(key);
+      else if (provider === "google") setGeminiApiKey(key);
+      else setOpenAiApiKey(key);
+    },
+    [setClaudeApiKey, setGeminiApiKey, setOpenAiApiKey],
+  );
   const [systemPrompt] = useAtom(systemPromptAtom);
+  const claudeMaxOutputTokens = useAtomValue(claudeMaxOutputTokensAtom);
+  const openAiMaxOutputTokens = useAtomValue(openAiMaxOutputTokensAtom);
+  const geminiMaxOutputTokens = useAtomValue(geminiMaxOutputTokensAtom);
+  const maxOutputTokens = useMemo(
+    () => ({
+      anthropic: claudeMaxOutputTokens,
+      openai: openAiMaxOutputTokens,
+      google: geminiMaxOutputTokens,
+    }),
+    [claudeMaxOutputTokens, openAiMaxOutputTokens, geminiMaxOutputTokens],
+  );
   const [model, setModel] = useAtom(modelAtom);
-  const activeModelObj = AVAILABLE_MODELS.find((m) => m.id === model);
-  const isClaude = activeModelObj?.provider === "anthropic";
+  const provider = getModelProvider(model);
 
   const [viewMode, setViewMode] = useState<"startup" | "chat">("startup");
   const [showSettings, setShowSettings] = useState(false);
@@ -101,8 +135,9 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
 
   const store = useStore();
   const toolContext = useMemo(() => getJotaiToolContext(store), [store]);
+  const currentProjectId = useAtomValue(activeProjectFileAtom);
 
-  const hasAnyApiKey = Boolean(openAiApiKey || claudeApiKey);
+  const hasAnyApiKey = Object.values(apiKeys).some(Boolean);
 
   const handleSaveConversation = useCallback(
     (newMessages: Message[]) => {
@@ -146,10 +181,10 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     sendMessage,
   } = useChatEngine({
     model,
-    openAiApiKey,
-    claudeApiKey,
-    isClaude,
+    provider,
+    apiKeys,
     systemPrompt,
+    maxOutputTokens,
     confirmToolActions,
     toolContext,
     onSaveConversation: handleSaveConversation,
@@ -298,7 +333,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
   }, [input]);
 
   const renderInputRow = (isCentered = false) => {
-    const isKeyMissing = isClaude ? !claudeApiKey : !openAiApiKey;
+    const isKeyMissing = !apiKeys[provider];
     return (
       <div
         className={clsx(styles.inputRow, isCentered && styles.inputRowCentered)}
@@ -309,8 +344,8 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
               <div className={styles.overlay} aria-hidden="true">
                 <div className={styles.overlayContent}>
                   <div>
-                    Please enter {isClaude ? "a Claude" : "an OpenAI"} API key
-                    in settings
+                    Please enter {PROVIDER_META[provider].article} API key in
+                    settings
                   </div>
                 </div>
               </div>
@@ -327,15 +362,15 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
             />
           </div>
           <div className={styles.inputToolbar}>
-            <Select
-              name="Model"
-              value={model}
+            <ModelPicker
+              model={model}
               onChange={setModel}
-              options={Object.fromEntries(
-                AVAILABLE_MODELS.map((m) => [m.name, m.id]),
-              )}
-              className={styles.modelSelector}
-              aria-label="Select Model"
+              hasKey={{
+                openai: Boolean(apiKeys.openai),
+                anthropic: Boolean(apiKeys.anthropic),
+                google: Boolean(apiKeys.google),
+              }}
+              disabled={waitingForReply}
             />
             <button
               id="chat-enter-button"
@@ -432,10 +467,8 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
       <div className={styles.chatBox} role="region" aria-label="Chat panel">
         {showSettings ? (
           <ChatSettings
-            openAiApiKey={openAiApiKey}
-            setOpenAiApiKey={setOpenAiApiKey}
-            claudeApiKey={claudeApiKey}
-            setClaudeApiKey={setClaudeApiKey}
+            apiKeys={apiKeys}
+            setApiKey={setApiKey}
             confirmToolActions={confirmToolActions}
             setConfirmToolActions={setConfirmToolActions}
             showDebugDetails={showDebugDetails}
@@ -524,10 +557,8 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
             {viewMode === "startup" ? (
               !hasAnyApiKey ? (
                 <ChatEntryPage
-                  openAiApiKey={openAiApiKey}
-                  setOpenAiApiKey={setOpenAiApiKey}
-                  claudeApiKey={claudeApiKey}
-                  setClaudeApiKey={setClaudeApiKey}
+                  apiKeys={apiKeys}
+                  setApiKey={setApiKey}
                   chatHistory={chatHistory}
                   onSelectConversation={handleSelectConversation}
                   onDeleteConversation={(conv) => setConversationToDelete(conv)}
@@ -660,6 +691,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
                               messageId={m.id}
                               actions={m.committedActions}
                               revertingActionId={revertingActionId}
+                              currentProjectId={currentProjectId}
                               onRevertAction={handleRevertAction}
                               onReapplyAction={handleReapplyAction}
                             />
@@ -742,7 +774,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
         <MessageInfoModal
           message={activeInfoMessage}
           fallbackModelId={model}
-          isClaude={isClaude}
+          provider={provider}
           showDebugDetails={showDebugDetails}
           onClose={() => setActiveInfoMessage(null)}
         />

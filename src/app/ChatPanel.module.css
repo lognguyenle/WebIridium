@@ -657,6 +657,127 @@
   outline: 1px solid var(--color-accent);
 }
 
+.settings-input {
+  width: 100%;
+  padding: var(--spacing-2);
+  border: 1px solid var(--color-layer2-border);
+  border-radius: var(--border-radius);
+  background: var(--color-layer1-bg);
+  color: var(--color-layer1-fg);
+  font-family: inherit;
+  font-size: inherit;
+  margin-top: var(--spacing-1);
+}
+
+.settings-input:focus {
+  border-color: var(--color-accent);
+  outline: 1px solid var(--color-accent);
+}
+
+.settings-input[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+.settings-error {
+  color: var(--color-error);
+  font-size: 0.9em;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+}
+
+.settings-label-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.settings-help-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-layer1-fg-dim);
+  opacity: 0.7;
+  cursor: help;
+
+  &:hover,
+  &:focus-visible {
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--color-accent);
+  }
+}
+
+/* doubled class beats the base tooltip rule regardless of stylesheet order */
+.settings-help-tooltip.settings-help-tooltip {
+  max-width: 280px;
+}
+
+.provider-tabs {
+  display: flex;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1);
+  border: 1px solid var(--color-layer2-border);
+  border-radius: var(--border-radius);
+  background: var(--color-layer2-bg);
+}
+
+.provider-tab {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-2);
+  padding: var(--spacing-1) var(--spacing-2);
+  border: 1px solid transparent;
+  border-radius: var(--border-radius);
+  background: transparent;
+  color: var(--color-layer1-fg);
+  font: inherit;
+  font-size: var(--font-size-small);
+  cursor: pointer;
+}
+
+.provider-tab:hover {
+  background: var(--color-button-bg-hover);
+}
+
+.provider-tab:focus-visible {
+  outline: 1px solid var(--color-accent);
+}
+
+.provider-tab-active {
+  background: var(--color-layer1-bg);
+  border-color: var(--color-layer2-border);
+  font-weight: bold;
+}
+
+.provider-key-dot {
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--color-layer2-border);
+}
+
+.provider-key-dot-active {
+  background: var(--color-success);
+}
+
+.provider-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
 .settings-actions {
   display: flex;
   justify-content: flex-end;
@@ -694,10 +815,6 @@
 .secondary-button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-.model-selector {
-  min-width: 140px;
 }
 
 .input-wrapper {

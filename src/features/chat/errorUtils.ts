@@ -10,7 +10,7 @@ export const getVerboseError = (error: any): string => {
   }
 
   if (message.includes("503")) {
-    return "OpenAI server error. Please try again later. (503)";
+    return "The AI provider is temporarily unavailable. Please try again later. (503)";
   }
 
   if (message.includes("Failed to fetch") || message.includes("NetworkError")) {

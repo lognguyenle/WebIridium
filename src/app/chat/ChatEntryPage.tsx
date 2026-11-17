@@ -1,14 +1,17 @@
-import type { ChatConversation } from "@/globals/chat";
+import {
+  PROVIDERS,
+  type ChatConversation,
+  type ProviderId,
+} from "@/globals/chat";
 import styles from "../ChatPanel.module.css";
 import ApiKeyEntryField from "./ApiKeyEntryField";
-import { verifyOpenAiKey, verifyClaudeKey } from "./keyVerification";
+import { verifyApiKey } from "./keyVerification";
+import { PROVIDER_META, type ApiKeys } from "./providerMeta";
 import PastConversationCard from "./PastConversationCard";
 
 export interface ChatEntryPageProps {
-  openAiApiKey: string | null;
-  setOpenAiApiKey: (key: string | null) => void;
-  claudeApiKey: string | null;
-  setClaudeApiKey: (key: string | null) => void;
+  apiKeys: ApiKeys;
+  setApiKey: (provider: ProviderId, key: string | null) => void;
   chatHistory: ChatConversation[];
   onSelectConversation: (conv: ChatConversation) => void;
   onDeleteConversation: (conv: ChatConversation) => void;
@@ -18,10 +21,8 @@ export interface ChatEntryPageProps {
 }
 
 export const ChatEntryPage = ({
-  openAiApiKey,
-  setOpenAiApiKey,
-  claudeApiKey,
-  setClaudeApiKey,
+  apiKeys,
+  setApiKey,
   chatHistory,
   onSelectConversation,
   onDeleteConversation,
@@ -29,16 +30,6 @@ export const ChatEntryPage = ({
   scrollRef,
   onScroll,
 }: ChatEntryPageProps) => {
-  const handleSaveOpenAiKey = async (keyInput: string) => {
-    await verifyOpenAiKey(keyInput);
-    setOpenAiApiKey(keyInput);
-  };
-
-  const handleSaveClaudeKey = async (keyInput: string) => {
-    await verifyClaudeKey(keyInput);
-    setClaudeApiKey(keyInput);
-  };
-
   return (
     <div
       className={styles.entryPageContainer}
@@ -64,30 +55,27 @@ export const ChatEntryPage = ({
         </div>
 
         <div className={styles.entryPageFields}>
-          <ApiKeyEntryField
-            label="OpenAI API Key"
-            apiKey={openAiApiKey}
-            placeholder="Enter OpenAI API key (sk-...)"
-            disabled={waitingForReply}
-            onSave={handleSaveOpenAiKey}
-            onClear={() => setOpenAiApiKey(null)}
-          />
-
-          <ApiKeyEntryField
-            label="Claude API Key"
-            apiKey={claudeApiKey}
-            placeholder="Enter Claude API key (sk-...)"
-            disabled={waitingForReply}
-            onSave={handleSaveClaudeKey}
-            onClear={() => setClaudeApiKey(null)}
-            style={{ marginTop: "var(--spacing-2)" }}
-          />
+          {PROVIDERS.map((p, i) => (
+            <ApiKeyEntryField
+              key={p.id}
+              label={PROVIDER_META[p.id].keyLabel}
+              apiKey={apiKeys[p.id]}
+              placeholder={PROVIDER_META[p.id].keyPlaceholder}
+              disabled={waitingForReply}
+              onSave={async (keyInput) => {
+                await verifyApiKey[p.id](keyInput);
+                setApiKey(p.id, keyInput);
+              }}
+              onClear={() => setApiKey(p.id, null)}
+              style={i > 0 ? { marginTop: "var(--spacing-2)" } : undefined}
+            />
+          ))}
         </div>
 
         <div className={styles.entryPageNote}>
           <span>
             API keys are stored strictly in your browser local storage and
-            communicated directly to OpenAI or Anthropic.
+            communicated directly to OpenAI, Anthropic, or Google.
           </span>
         </div>
       </div>

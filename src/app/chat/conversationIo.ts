@@ -40,7 +40,12 @@ export const importConversationFromFile = (
         isError: m.isError,
         statusText: m.statusText,
         executedTools: m.executedTools,
-        committedActions: m.committedActions,
+        // Imported files are untrusted: keep the action history for display,
+        // but drop revert data and project binding so nothing in the file can
+        // be applied to the user's projects via Revert / Re-apply.
+        committedActions: m.committedActions?.map(
+          ({ revertData: _revertData, projectId: _projectId, ...rest }) => rest,
+        ),
         debugInfo: m.debugInfo,
       }));
       onSuccess(conv, messages);

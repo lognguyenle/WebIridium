@@ -37,7 +37,15 @@ export interface AnthropicCallResult {
   usage?: TokenUsage;
   timestamp: number;
   model?: string;
+  /** True when the reply was cut off by max_tokens (tool inputs may be incomplete). */
+  truncated: boolean;
 }
+
+/**
+ * Output budget per call. Full-model rewrites via update_antimony_model are
+ * emitted as tool input, so this must comfortably exceed a typical model file.
+ */
+export const ANTHROPIC_DEFAULT_MAX_TOKENS = 8192;
 
 export const callAnthropicApi = async (params: {
   apiKey: string;
@@ -53,11 +61,27 @@ export const callAnthropicApi = async (params: {
     input_schema: tool.parameters,
   }));
 
+  // Prompt caching. Render order is tools -> system -> messages.
+  // - The marker on the system block caches tools + system, which stay the
+  //   same for every round of a turn (and across turns while the model code
+  //   is unchanged).
+  // - Top-level automatic caching moves a breakpoint to the end of the
+  //   conversation, so each tool round reads the previous round's prefix.
+  // Prefixes below the model's minimum simply aren't cached (no error).
   const payload: Record<string, any> = {
     model: params.model,
-    system: params.systemPrompt,
+    system: params.systemPrompt
+      ? [
+          {
+            type: "text",
+            text: params.systemPrompt,
+            cache_control: { type: "ephemeral" },
+          },
+        ]
+      : undefined,
     messages: params.messages,
-    max_tokens: params.maxTokens ?? 2048,
+    max_tokens: params.maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
+    cache_control: { type: "ephemeral" },
   };
 
   if (anthropicTools && anthropicTools.length > 0) {
@@ -133,5 +157,6 @@ export const callAnthropicApi = async (params: {
     usage,
     timestamp,
     model: data.model || params.model,
+    truncated: data.stop_reason === "max_tokens",
   };
 };

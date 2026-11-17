@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AVAILABLE_MODELS } from "@/globals/chat";
+import { AVAILABLE_MODELS, type ProviderId } from "@/globals/chat";
+import { PROVIDER_META } from "./providerMeta";
 import InfoIcon from "@/assets/icons/InfoIcon.svg?react";
 import CrossIcon from "@/assets/icons/CrossIcon.svg?react";
 import ChevronDownIcon from "@/assets/icons/ChevronDownIcon.svg?react";
@@ -10,7 +11,7 @@ import { formatMessageDate, type Message } from "./types";
 export interface MessageInfoModalProps {
   message: Message;
   fallbackModelId: string;
-  isClaude: boolean;
+  provider: ProviderId;
   showDebugDetails: boolean;
   onClose: () => void;
 }
@@ -18,7 +19,7 @@ export interface MessageInfoModalProps {
 export const MessageInfoModal = ({
   message,
   fallbackModelId,
-  isClaude,
+  provider: activeProvider,
   showDebugDetails,
   onClose,
 }: MessageInfoModalProps) => {
@@ -69,10 +70,14 @@ export const MessageInfoModal = ({
   const modelId = message.debugInfo?.model || fallbackModelId;
   const modelConfig = AVAILABLE_MODELS.find((m) => m.id === modelId);
   const modelDisplayName = modelConfig?.name || modelId;
-  const provider =
-    message.debugInfo?.provider ||
-    (modelConfig?.provider ?? (isClaude ? "anthropic" : "openai"));
-  const providerName = provider === "anthropic" ? "Anthropic" : "OpenAI";
+  // debugInfo can come from an imported (untrusted) file, so only accept a
+  // provider we know about
+  const recordedProvider = message.debugInfo?.provider;
+  const provider: ProviderId =
+    recordedProvider && Object.hasOwn(PROVIDER_META, recordedProvider)
+      ? recordedProvider
+      : modelConfig?.provider || activeProvider;
+  const providerName = PROVIDER_META[provider].companyName;
   const timestamp =
     message.timestamp ||
     message.debugInfo?.timestamp ||

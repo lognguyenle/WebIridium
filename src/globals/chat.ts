@@ -15,6 +15,10 @@ export const claudeApiKeyAtom = atomWithStorage<string | null>(
   "chat_claudeApiKey",
   null,
 );
+export const geminiApiKeyAtom = atomWithStorage<string | null>(
+  "chat_geminiApiKey",
+  null,
+);
 
 export const DEFAULT_SYSTEM_PROMPT =
   "You are a systems biologist assistant that specializes in a biological compound and reaction modeling language named Antimony that is based off of SBML, help the user debug and analyze their models that are written in Antimony";
@@ -32,56 +36,130 @@ export const confirmToolActionsAtom = atomWithStorage<boolean>(
   true,
 );
 
+export const MIN_MAX_OUTPUT_TOKENS = 256;
+export const MAX_MAX_OUTPUT_TOKENS = 128000;
+
+/**
+ * Per-response output token limits, one per provider.
+ * null = use that adapter's default (ANTHROPIC_DEFAULT_MAX_TOKENS /
+ * OPENAI_DEFAULT_MAX_OUTPUT_TOKENS).
+ */
+export const claudeMaxOutputTokensAtom = atomWithStorage<number | null>(
+  "chat_claudeMaxOutputTokens",
+  null,
+);
+export const openAiMaxOutputTokensAtom = atomWithStorage<number | null>(
+  "chat_openAiMaxOutputTokens",
+  null,
+);
+export const geminiMaxOutputTokensAtom = atomWithStorage<number | null>(
+  "chat_geminiMaxOutputTokens",
+  null,
+);
+
+/**
+ * Parses the settings field. Empty input means "use the default" (null).
+ */
+export const parseMaxOutputTokens = (
+  input: string,
+): { value: number | null } | { error: string } => {
+  const trimmed = input.trim().replace(/[,_\s]/g, "");
+  if (!trimmed) return { value: null };
+  if (!/^\d+$/.test(trimmed)) {
+    return { error: "Enter a whole number of tokens." };
+  }
+  const value = Number(trimmed);
+  if (value < MIN_MAX_OUTPUT_TOKENS || value > MAX_MAX_OUTPUT_TOKENS) {
+    return {
+      error: `Enter a value between ${MIN_MAX_OUTPUT_TOKENS.toLocaleString()} and ${MAX_MAX_OUTPUT_TOKENS.toLocaleString()}.`,
+    };
+  }
+  return { value };
+};
+
 export const showDebugDetailsAtom = atomWithStorage<boolean>(
   "chat_showDebugDetails",
   true,
 );
 
-export const AVAILABLE_MODELS = [
+export type ProviderId = "openai" | "anthropic" | "google";
+
+/** Providers in display order, used by settings and the model picker. */
+export const PROVIDERS: Array<{ id: ProviderId; label: string }> = [
+  { id: "openai", label: "OpenAI" },
+  { id: "anthropic", label: "Claude" },
+  { id: "google", label: "Gemini" },
+];
+
+export interface ModelOption {
+  id: string;
+  /** Display name; a trailing "($..$)" tag is shown as relative cost. */
+  name: string;
+  provider: ProviderId;
+}
+
+/**
+ * Selectable chat models, checked against each provider's official model
+ * docs on 2026-11-16. Cost tags compare input price per 1M tokens across all
+ * providers: $ under $0.50, $$ about $1, $$$ about $2, $$$$ about $4-5,
+ * $$$$$ $8 and up.
+ */
+export const AVAILABLE_MODELS: ModelOption[] = [
   // OpenAI
-  { id: "gpt-6.1-terra", name: "GPT-6.1 Terra ($$$$$)", provider: "openai" },
-  { id: "gpt-6.1-sol", name: "GPT-6.1 Sol ($$$$$)", provider: "openai" },
-  { id: "gpt-6-sol", name: "GPT-6 Sol ($$$$)", provider: "openai" },
-  { id: "gpt-6-luna", name: "GPT-6 Luna ($$$$)", provider: "openai" },
-  { id: "gpt-6-astra", name: "GPT-6 Astra ($$$$)", provider: "openai" },
-  { id: "gpt-5.5", name: "GPT-5.5 ($$$)", provider: "openai" },
-  { id: "gpt-5.4-mini", name: "GPT-5.4 Mini ($)", provider: "openai" },
-  { id: "o4-mini", name: "o4-mini ($$)", provider: "openai" },
+  { id: "gpt-6-astra", name: "GPT-6 Astra ($$$$$)", provider: "openai" },
+  { id: "gpt-6.1-sol", name: "GPT-6.1 Sol ($$$)", provider: "openai" },
+  { id: "gpt-6.1-terra", name: "GPT-6.1 Terra ($$)", provider: "openai" },
+  { id: "gpt-6-luna", name: "GPT-6 Luna ($)", provider: "openai" },
 
   // Anthropic
   {
-    id: "claude-haiku-5-5",
-    name: "Claude 5.5 Haiku ($)",
-    provider: "anthropic",
-  },
-  {
-    id: "claude-fable-5-1",
-    name: "Claude 5.1 Fable ($$)",
-    provider: "anthropic",
-  },
-  {
-    id: "claude-sonnet-4-6",
-    name: "Claude 4.6 Sonnet ($$$)",
-    provider: "anthropic",
-  },
-  {
-    id: "claude-sonnet-5-5",
-    name: "Claude 5.5 Sonnet ($$$)",
-    provider: "anthropic",
-  },
-  {
-    id: "claude-opus-4-6",
-    name: "Claude 4.6 Opus ($$$$)",
+    id: "claude-fable-5-2",
+    name: "Claude Fable 5.2 ($$$$$)",
     provider: "anthropic",
   },
   {
     id: "claude-opus-5-5",
-    name: "Claude 5.5 Opus ($$$$$)",
+    name: "Claude Opus 5.5 ($$$$)",
     provider: "anthropic",
+  },
+  {
+    id: "claude-sonnet-5-5",
+    name: "Claude Sonnet 5.5 ($$$)",
+    provider: "anthropic",
+  },
+  {
+    id: "claude-haiku-5-5",
+    name: "Claude Haiku 5.5 ($)",
+    provider: "anthropic",
+  },
+
+  // Google
+  { id: "gemini-4-carbon", name: "Gemini 4 Carbon ($$$$)", provider: "google" },
+  { id: "gemini-4-argon", name: "Gemini 4 Argon ($$$$)", provider: "google" },
+  {
+    id: "gemini-4-hydrogen",
+    name: "Gemini 4 Hydrogen ($$)",
+    provider: "google",
+  },
+  { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash ($$)", provider: "google" },
+  {
+    id: "gemini-3.5-flash-lite",
+    name: "Gemini 3.5 Flash-Lite ($)",
+    provider: "google",
   },
 ];
 
-export const modelAtom = atom<string>("gpt-5.4-mini");
+export const DEFAULT_MODEL = "gpt-6.1-terra";
+
+export const modelAtom = atom<string>(DEFAULT_MODEL);
+
+export const getModelProvider = (modelId: string): ProviderId =>
+  AVAILABLE_MODELS.find((m) => m.id === modelId)?.provider ??
+  (modelId.toLowerCase().startsWith("claude")
+    ? "anthropic"
+    : modelId.toLowerCase().startsWith("gemini")
+      ? "google"
+      : "openai");
 
 export type ChatRole = "user" | "llm";
 

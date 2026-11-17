@@ -154,6 +154,18 @@ describe("Simulation Tools", () => {
       expect(result.error).toBe("INVALID_TIME_RANGE");
     });
 
+    it("applies numeric strings the same way the review dialog shows them", async () => {
+      const args = { startTime: "0", endTime: "50", numberOfPoints: "300" };
+      const review = configureTimeCourseTool.describeChanges!(args, context);
+      expect(review.summary).toContain("0s-50s (300 points)");
+
+      const result = await configureTimeCourseTool.execute(args, context);
+      expect(result.success).toBe(true);
+      const updated = store.get(timeCourseParametersAtom);
+      expect(updated.endTime).toBe(50);
+      expect(updated.numberOfPoints).toBe(300);
+    });
+
     it("rejects zero or negative numberOfPoints", async () => {
       const result = await configureTimeCourseTool.execute(
         { numberOfPoints: 0 },
@@ -789,6 +801,107 @@ describe("Simulation Tools", () => {
       expect(review.summary).toBe("Set k1 to 0.5");
       expect(review.changes[0].field).toBe("Antimony Model Code");
     });
+
+    it("should restore the previous model code when the new code fails to compile", async () => {
+      const previousCode = "S1 -> S2; k1*S1\nk1 = 0.1";
+      const writes: string[] = [];
+      const customContext: ToolContext = {
+        get: <Value>(atom: Atom<Value>): Value =>
+          atom === (editorContentAtom as unknown as Atom<Value>)
+            ? (previousCode as Value)
+            : context.get(atom),
+        set: <Value, Args extends unknown[], Result>(
+          atom: WritableAtom<Value, Args, Result>,
+          ...args: Args
+        ): Result => {
+          if (
+            atom ===
+            (updateEditorContentAtom as unknown as WritableAtom<
+              Value,
+              Args,
+              Result
+            >)
+          ) {
+            const { content } = args[0] as { content: string };
+            writes.push(content);
+            // first write (the broken code) fails, the restore succeeds
+            return Promise.resolve(
+              writes.length === 1
+                ? { type: "failure", message: "syntax error at line 1" }
+                : { type: "success" },
+            ) as Result;
+          }
+          return context.set(atom, ...args);
+        },
+      };
+
+      const result = await updateAntimonyModelTool.execute(
+        { modelCode: "S1 -> ; k1*", explanation: "broken" },
+        customContext,
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe("MODEL_COMPILATION_ERROR");
+      expect(result.message).toContain("syntax error at line 1");
+      expect(writes).toEqual(["S1 -> ; k1*", previousCode]);
+    });
+
+    it("should say so when restoring the previous model code also fails", async () => {
+      const previousCode = "S1 -> S2; k1*S1\nk1 = 0.1";
+      let editorCode = previousCode;
+      const customContext: ToolContext = {
+        get: <Value>(atom: Atom<Value>): Value =>
+          atom === (editorContentAtom as unknown as Atom<Value>)
+            ? (editorCode as Value)
+            : context.get(atom),
+        set: <Value, Args extends unknown[], Result>(
+          atom: WritableAtom<Value, Args, Result>,
+          ...args: Args
+        ): Result => {
+          if (
+            atom ===
+            (updateEditorContentAtom as unknown as WritableAtom<
+              Value,
+              Args,
+              Result
+            >)
+          ) {
+            const { content } = args[0] as { content: string };
+            if (content !== previousCode) {
+              // the broken code is written, then fails to compile
+              editorCode = content;
+              return Promise.resolve({
+                type: "failure",
+                message: "syntax error",
+              }) as Result;
+            }
+            // the restore throws before writing anything
+            return Promise.reject(new Error("worker crashed")) as Result;
+          }
+          return context.set(atom, ...args);
+        },
+      };
+
+      const result = await updateAntimonyModelTool.execute(
+        { modelCode: "S1 -> ; k1*", explanation: "broken" },
+        customContext,
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.message).toContain(
+        "Restoring the previous model code also failed",
+      );
+      expect(result.message).not.toContain("no changes were applied");
+    });
+
+    it("should expose a side-effect-free validate step", () => {
+      expect(
+        updateAntimonyModelTool.validate!({ modelCode: "  " }, context)?.error,
+      ).toBe("EMPTY_MODEL_CODE");
+      expect(
+        updateAntimonyModelTool.validate!({ modelCode: "A -> B; k" }, context),
+      ).toBeNull();
+    });
   });
 
   describe("saveProjectTool", () => {
@@ -1122,6 +1235,44 @@ describe("Simulation Tools", () => {
       // Ensure state was not mutated
       expect(store.get(parameterScanOptionsAtom)).toEqual(prev);
       expect(mockRunParameterScan).not.toHaveBeenCalled();
+    });
+
+    it("should keep the current scan mode when mode is omitted, matching the review dialog", async () => {
+      store.set(updateSimulatorAtom, "COPASI");
+      store.set(parameterScanOptionsAtom, {
+        ...store.get(parameterScanOptionsAtom),
+        mode: "steadyState",
+      });
+      mockVariables = [
+        { name: "k1", category: "Parameters", type: "settable" },
+      ];
+      const args = { varyingParameter: "k1", min: 1, max: 10 };
+
+      const review = configureParameterScanTool.describeChanges!(args, context);
+      expect(
+        review.changes.find((c) => c.field === "Mode")?.proposedValue,
+      ).toBe("steadyState");
+
+      const result = await configureParameterScanTool.execute(args, context);
+      expect(result.success).toBe(true);
+      expect(store.get(parameterScanOptionsAtom).mode).toBe("steadyState");
+    });
+
+    it("should reject an omitted mode when the current steady-state scan mode is unsupported", () => {
+      store.set(updateSimulatorAtom, "libsbmlsim");
+      store.set(parameterScanOptionsAtom, {
+        ...store.get(parameterScanOptionsAtom),
+        mode: "steadyState",
+      });
+      mockVariables = [
+        { name: "k1", category: "Parameters", type: "settable" },
+      ];
+      expect(
+        configureParameterScanTool.validate!(
+          { varyingParameter: "k1", min: 1, max: 10 },
+          context,
+        )?.error,
+      ).toBe("STEADY_STATE_UNSUPPORTED");
     });
 
     it("should reject configureParameterScanTool in steadyState mode when simulator does not support steady state (libsbmlsim)", async () => {

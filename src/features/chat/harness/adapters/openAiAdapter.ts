@@ -68,6 +68,7 @@ export interface OpenAiResponsesApiResponse {
   created_at?: number;
   created?: number; // legacy fallback
   status?: string;
+  incomplete_details?: { reason?: string } | null;
   model?: string;
   output?: OpenAiResponseOutputItem[];
   output_text?: string;
@@ -124,7 +125,16 @@ export interface OpenAiCallResult {
   timestamp: number;
   model?: string;
   responseId?: string;
+  /** True when the response hit max_output_tokens (tool arguments may be incomplete). */
+  truncated: boolean;
 }
+
+/**
+ * Output budget per call. Reasoning models spend part of this on hidden
+ * reasoning tokens, and full-model rewrites are emitted as tool arguments,
+ * so it must be well above a typical model file.
+ */
+export const OPENAI_DEFAULT_MAX_OUTPUT_TOKENS = 16384;
 
 export interface CallOpenAiParams {
   apiKey: string;
@@ -199,7 +209,10 @@ export const callOpenAiApi = async (
     payload.instructions = resolvedInstructions;
   }
 
-  const maxOutput = params.maxOutputTokens ?? params.maxTokens ?? 2048;
+  const maxOutput =
+    params.maxOutputTokens ??
+    params.maxTokens ??
+    OPENAI_DEFAULT_MAX_OUTPUT_TOKENS;
   payload.max_output_tokens = maxOutput;
 
   if (openAiTools && openAiTools.length > 0) {
@@ -344,5 +357,8 @@ export const callOpenAiApi = async (
     timestamp,
     model: data.model || params.model,
     responseId: data.id,
+    truncated:
+      data.status === "incomplete" &&
+      data.incomplete_details?.reason === "max_output_tokens",
   };
 };

@@ -23,7 +23,9 @@ describe("ChatPanel", () => {
 
     await userEvent.click(screen.getByLabelText("Chat Settings"));
 
-    const keyInput = screen.getByPlaceholderText("Enter OpenAI API key");
+    const keyInput = screen.getByPlaceholderText(
+      "Enter OpenAI API key (sk-...)",
+    );
     await userEvent.type(keyInput, "sk-test-key");
 
     global.fetch = vi.fn().mockResolvedValue({
@@ -38,7 +40,9 @@ describe("ChatPanel", () => {
       expect(screen.queryByText("Verifying...")).not.toBeInTheDocument();
     });
 
-    await userEvent.click(screen.getByText("Close"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Close settings" }),
+    );
 
     if (openNewChat) {
       await userEvent.click(
@@ -197,7 +201,9 @@ describe("ChatPanel", () => {
     await renderWithinWorkspace(<ChatNavigator />);
 
     await userEvent.click(screen.getByLabelText("Chat Settings"));
-    const keyInput = screen.getByPlaceholderText("Enter OpenAI API key");
+    const keyInput = screen.getByPlaceholderText(
+      "Enter OpenAI API key (sk-...)",
+    );
     await userEvent.type(keyInput, "sk-test-key");
 
     global.fetch = vi.fn().mockResolvedValue({
@@ -210,7 +216,9 @@ describe("ChatPanel", () => {
     await waitFor(() => {
       expect(screen.queryByText("Verifying...")).not.toBeInTheDocument();
     });
-    await userEvent.click(screen.getByText("Close"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Close settings" }),
+    );
     await userEvent.click(
       screen.getByRole("button", { name: /start new conversation/i }),
     );
@@ -495,7 +503,15 @@ describe("ChatPanel", () => {
                 consequences: ["Runs simulation until t=50."],
                 status: "committed" as const,
                 timestamp: Date.now(),
-                revertData: { startTime: 0, endTime: 10, numberOfPoints: 100 },
+                revertData: {
+                  previousSettings: {
+                    startTime: 0,
+                    endTime: 10,
+                    numberOfPoints: 100,
+                  },
+                },
+                // matches the project stubbed by renderWithinWorkspace
+                projectId: "stub",
               },
             ],
           },
@@ -560,6 +576,173 @@ describe("ChatPanel", () => {
     expect(
       screen.getByRole("button", { name: /revert change/i }),
     ).toBeInTheDocument();
+  });
+
+  it("should switch the active model from the provider-grouped model popup", async () => {
+    localStorage.setItem("chat_apiKey", JSON.stringify("sk-test-key"));
+    await renderWithinWorkspace(<ChatPanel visible={true} />);
+    const startBtn = screen.queryByRole("button", {
+      name: /start new conversation/i,
+    });
+    if (startBtn) await userEvent.click(startBtn);
+
+    expect(screen.getByLabelText("Message input")).toBeEnabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Select Model" }));
+    await userEvent.click(screen.getByRole("button", { name: /^claude/i }));
+    await userEvent.click(
+      screen.getByRole("option", { name: /Claude Sonnet 5.5/ }),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Select Model" }),
+    ).toHaveTextContent("Claude Sonnet 5.5");
+    // No Claude key saved, so the input is locked with a prompt to add one
+    expect(
+      screen.getByText(/please enter a claude api key/i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Message input")).toBeDisabled();
+  });
+
+  it("should show each provider's own settings when switching providers", async () => {
+    localStorage.setItem("chat_apiKey", JSON.stringify("sk-test-key"));
+    await renderWithinWorkspace(<ChatPanel visible={true} />);
+    await userEvent.click(screen.getByLabelText("Chat Settings"));
+
+    // Opens on the provider of the active model (OpenAI by default)
+    const openAiTab = screen.getByRole("tab", { name: /openai/i });
+    const claudeTab = screen.getByRole("tab", { name: /claude/i });
+    expect(openAiTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("OpenAI API Key")).toBeInTheDocument();
+    expect(screen.queryByText("Claude API Key")).not.toBeInTheDocument();
+
+    await userEvent.click(claudeTab);
+    expect(claudeTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Claude API Key")).toBeInTheDocument();
+    expect(screen.queryByText("OpenAI API Key")).not.toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/max output tokens per response/i),
+    ).toHaveAttribute("placeholder", "Default (8,192)");
+
+    const geminiTab = screen.getByRole("tab", { name: /gemini/i });
+    await userEvent.click(geminiTab);
+    expect(geminiTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Gemini API Key")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/max output tokens per response/i),
+    ).toHaveAttribute("placeholder", "Default (16,384)");
+  });
+
+  it("should save separate token limits per provider and reject invalid values", async () => {
+    localStorage.setItem("chat_apiKey", JSON.stringify("sk-test-key"));
+    await renderWithinWorkspace(<ChatPanel visible={true} />);
+    await userEvent.click(screen.getByLabelText("Chat Settings"));
+
+    // OpenAI tab: invalid then valid
+    let input = screen.getByLabelText(/max output tokens per response/i);
+    await userEvent.type(input, "abc");
+    await userEvent.click(
+      screen.getByRole("button", { name: /save openai token limit/i }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/whole number/i);
+    expect(localStorage.getItem("chat_openAiMaxOutputTokens")).toBeNull();
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "32,000");
+    await userEvent.click(
+      screen.getByRole("button", { name: /save openai token limit/i }),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(localStorage.getItem("chat_openAiMaxOutputTokens")).toBe("32000");
+
+    // Claude tab: its own value, starting empty
+    await userEvent.click(screen.getByRole("tab", { name: /claude/i }));
+    input = screen.getByLabelText(/max output tokens per response/i);
+    expect(input).toHaveValue("");
+    await userEvent.type(input, "4000");
+    await userEvent.click(
+      screen.getByRole("button", { name: /save claude token limit/i }),
+    );
+    expect(localStorage.getItem("chat_claudeMaxOutputTokens")).toBe("4000");
+    expect(localStorage.getItem("chat_openAiMaxOutputTokens")).toBe("32000");
+
+    // Switching back shows the OpenAI value again
+    await userEvent.click(screen.getByRole("tab", { name: /openai/i }));
+    expect(
+      screen.getByLabelText(/max output tokens per response/i),
+    ).toHaveValue("32000");
+  });
+
+  it("should send the saved token limit with chat requests", async () => {
+    localStorage.setItem("chat_apiKey", JSON.stringify("sk-test-key"));
+    localStorage.setItem("chat_openAiMaxOutputTokens", JSON.stringify(3000));
+    localStorage.setItem("chat_claudeMaxOutputTokens", JSON.stringify(1234));
+    const bodies: Array<Record<string, unknown>> = [];
+    global.fetch = vi
+      .fn()
+      .mockImplementation((_url: string, init: { body: string }) => {
+        bodies.push(JSON.parse(init.body) as Record<string, unknown>);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ output_text: "Hello!" }),
+        });
+      });
+
+    await renderWithinWorkspace(<ChatPanel visible={true} />);
+    const startBtn = screen.queryByRole("button", {
+      name: /start new conversation/i,
+    });
+    if (startBtn) await userEvent.click(startBtn);
+
+    await userEvent.type(screen.getByLabelText("Message input"), "hi");
+    await userEvent.click(screen.getByLabelText("Send message"));
+
+    expect(await screen.findByText("Hello!")).toBeInTheDocument();
+    expect(bodies[0].max_output_tokens).toBe(3000);
+  });
+
+  it("should hide revert for actions recorded in a different project", async () => {
+    localStorage.setItem("chat_apiKey", JSON.stringify("sk-test-key"));
+    localStorage.setItem(
+      "chat_history",
+      JSON.stringify([
+        {
+          id: "conv-other-project",
+          title: "Other Project Actions",
+          messages: [
+            { id: "m-user", role: "user", text: "Rewrite the model" },
+            {
+              id: "m-llm",
+              role: "llm",
+              text: "Updated the model.",
+              committedActions: [
+                {
+                  id: "act-other",
+                  toolName: "update_antimony_model",
+                  arguments: { modelCode: "A -> B; k1*A", explanation: "x" },
+                  description: "Rewrite model",
+                  status: "committed",
+                  timestamp: Date.now(),
+                  revertData: { previousCode: "other project code" },
+                  projectId: "some-other-project",
+                },
+              ],
+            },
+          ],
+          unixTimestampMs: Date.now() - 1000,
+        },
+      ]),
+    );
+
+    await renderWithinWorkspace(<ChatPanel visible={true} />);
+    await userEvent.click(screen.getByText("Other Project Actions"));
+
+    expect(await screen.findByText("Committed Action")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /revert change/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/revert unavailable/i)).toBeInTheDocument();
   });
 
   it("automatically creates committedAction records with 1-click rollback when confirmation is disabled", async () => {
@@ -746,7 +929,7 @@ describe("ChatPanel", () => {
 
     // Model used
     expect(within(dialog).getByText("Model Used")).toBeInTheDocument();
-    expect(within(dialog).getByText("GPT-5.4 Mini ($)")).toBeInTheDocument();
+    expect(within(dialog).getByText("GPT-6.1 Terra ($$)")).toBeInTheDocument();
     expect(within(dialog).getByText("OpenAI")).toBeInTheDocument();
 
     // Date sent

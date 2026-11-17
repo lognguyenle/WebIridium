@@ -28,6 +28,7 @@ import {
   getVariableSettingsFrom,
   editorContentAtom,
   updateEditorContentAtom,
+  type UpdateEditorContentResult,
 } from "@/globals/model";
 import {
   updateSimulatorAtom,
@@ -50,6 +51,359 @@ import {
   getApplicationStateSnapshot,
   formatCurrentApplicationState,
 } from "../context/stateSnapshot";
+import { type ToolContext } from "../types";
+
+type ToolArgs = Record<string, any>;
+
+/**
+ * Reads a numeric argument. Accepts numbers and numeric strings (models
+ * sometimes send "50"), so the review dialog and execution agree.
+ */
+const toFiniteNumber = (value: unknown): number | undefined => {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+};
+
+/** Time course values as they will be applied, given the current settings. */
+const resolveTimeCourseArgs = (
+  args: ToolArgs,
+  current: EditableTimeCourseParameters,
+) => {
+  const points = toFiniteNumber(args.numberOfPoints);
+  return {
+    startTime: toFiniteNumber(args.startTime) ?? current.startTime,
+    endTime: toFiniteNumber(args.endTime) ?? current.endTime,
+    requestedPoints: points,
+    numberOfPoints:
+      points !== undefined && points > 0
+        ? Math.round(points)
+        : current.numberOfPoints,
+  };
+};
+
+/** Scan mode as it will be applied: the argument, else the current mode. */
+const resolveScanMode = (
+  args: ToolArgs,
+  current: ParameterScanOptions | undefined,
+): "timeCourse" | "steadyState" =>
+  args.mode === "steadyState"
+    ? "steadyState"
+    : args.mode === "timeCourse"
+      ? "timeCourse"
+      : current?.mode === "steadyState"
+        ? "steadyState"
+        : "timeCourse";
+
+const noActiveProjectResult = (): ToolExecutionResult => ({
+  success: false,
+  message:
+    "No simulation project is currently open. Please open or create a project first.",
+  error: "NO_ACTIVE_PROJECT",
+});
+
+const validateHasProject = (
+  _args: ToolArgs,
+  { get }: ToolContext,
+): ToolExecutionResult | null =>
+  get(hasActiveProjectAtom) ? null : noActiveProjectResult();
+
+const validateTimeCourse = (
+  args: ToolArgs,
+  { get }: ToolContext,
+): ToolExecutionResult | null => {
+  if (!get(hasActiveProjectAtom)) return noActiveProjectResult();
+
+  const { startTime, endTime, requestedPoints } = resolveTimeCourseArgs(
+    args,
+    get(timeCourseParametersAtom),
+  );
+
+  if (requestedPoints !== undefined && requestedPoints <= 0) {
+    return {
+      success: false,
+      message: `Invalid numberOfPoints (${requestedPoints}): must be a positive integer.`,
+      error: "INVALID_POINT_COUNT",
+    };
+  }
+
+  if (endTime <= startTime) {
+    return {
+      success: false,
+      message: `Invalid time range: endTime (${endTime}) must be strictly greater than startTime (${startTime}).`,
+      error: "INVALID_TIME_RANGE",
+    };
+  }
+  return null;
+};
+
+const validateParameterScan = (
+  args: ToolArgs,
+  { get }: ToolContext,
+): ToolExecutionResult | null => {
+  if (!get(hasActiveProjectAtom)) return noActiveProjectResult();
+
+  const min = Number(args.min);
+  const max = Number(args.max);
+  const paramName = String(args.varyingParameter || "").trim();
+
+  if (!paramName) {
+    return {
+      success: false,
+      message: "A parameter name must be provided for parameter scanning.",
+      error: "MISSING_PARAMETER_NAME",
+    };
+  }
+
+  const allVars = get(variablesAtom) || [];
+  if (allVars.length > 0) {
+    const settableParams = allVars
+      .filter((v) => v.type === "settable")
+      .map((v) => v.name);
+    const settableList =
+      settableParams.length > 0
+        ? ` Valid settable parameters: [${settableParams.join(", ")}].`
+        : "";
+    const targetVar = allVars.find((v) => v.name === paramName);
+
+    if (!targetVar) {
+      return {
+        success: false,
+        message: `Cannot scan parameter '${paramName}': variable does not exist in the active model.${settableList}`,
+        error: "INVALID_VARYING_PARAMETER",
+      };
+    }
+
+    if (targetVar.type !== "settable") {
+      return {
+        success: false,
+        message: `Cannot scan variable '${paramName}': variable has type '${targetVar.type}' (category '${targetVar.category}') and is not settable for parameter scans. Only settable parameters can be scanned.${settableList}`,
+        error: "PARAMETER_NOT_SETTABLE",
+      };
+    }
+  }
+
+  if (isNaN(min) || isNaN(max)) {
+    return {
+      success: false,
+      message: "Parameters 'min' and 'max' must be valid numbers.",
+      error: "INVALID_SCAN_BOUNDS",
+    };
+  }
+
+  if (max <= min) {
+    return {
+      success: false,
+      message: `Invalid scan bounds: max (${max}) must be strictly greater than min (${min}).`,
+      error: "INVALID_SCAN_BOUNDS",
+    };
+  }
+
+  if (Boolean(args.useLogarithmicDistribution) && (min <= 0 || max <= 0)) {
+    return {
+      success: false,
+      message: `Logarithmic scan requires strictly positive boundaries (min=${min}, max=${max} > 0).`,
+      error: "LOG_SCAN_NON_POSITIVE_MIN",
+    };
+  }
+
+  const sim = get(simulatorAtom);
+  if (
+    resolveScanMode(args, get(parameterScanOptionsAtom)) === "steadyState" &&
+    !sim.capabilities.canRunSteadyState
+  ) {
+    return {
+      success: false,
+      error: "STEADY_STATE_UNSUPPORTED",
+      message: `The active simulator '${getSimulatorName(sim)}' does not support steady-state computation. Switch to COPASI or RoadRunner (Server) using 'select_simulator'.`,
+    };
+  }
+  return null;
+};
+
+interface ResolvedPlotTargets {
+  allKnownVariables: string[];
+  findVarName: (input: string) => string | undefined;
+  targetAxis?: string;
+}
+
+/**
+ * Validates the independent axis and every requested species, and resolves
+ * the canonical names used by curatePlotDisplayTool. Never mutates state.
+ */
+const resolvePlotTargets = (
+  args: ToolArgs,
+  { get }: ToolContext,
+): { error: ToolExecutionResult } | { resolved: ResolvedPlotTargets } => {
+  if (!get(hasActiveProjectAtom)) return { error: noActiveProjectResult() };
+
+  const currentSettings = get(variableSettingssAtom);
+  const knownVars = get(variablesAtom);
+  const knownVarNames = knownVars.map((v) =>
+    typeof v === "string" ? v : (v as { name: string }).name,
+  );
+  const allKnownVariables: string[] = Array.from(
+    new Set(
+      knownVarNames.length > 0
+        ? [...knownVarNames, ...Object.keys(currentSettings)]
+        : Object.keys(currentSettings),
+    ),
+  );
+
+  const findVarName = (input: string): string | undefined => {
+    const trimmed = input.trim();
+    return allKnownVariables.find(
+      (v) => v.toLowerCase() === trimmed.toLowerCase(),
+    );
+  };
+
+  // 1. Validate independent axis
+  let targetAxis: string | undefined;
+  if (
+    args.independentAxis !== undefined &&
+    args.independentAxis !== null &&
+    args.independentAxis !== ""
+  ) {
+    const rawAxis = String(args.independentAxis).trim();
+    const timeVarName =
+      knownVars.find((v) => v.category === "Time")?.name ?? "Time";
+
+    const allowedVars = knownVars.filter((v) =>
+      ALLOWED_INDEPENDENT_VARIABLE_CATEGORIES.has(v.category),
+    );
+    const allowedNames = [
+      "Time",
+      ...allowedVars.filter((v) => v.category !== "Time").map((v) => v.name),
+    ];
+
+    if (rawAxis.toLowerCase() === "time") {
+      targetAxis = timeVarName;
+    } else {
+      const matchedAllowed = allowedVars.find(
+        (v) => v.name.toLowerCase() === rawAxis.toLowerCase(),
+      );
+      if (!matchedAllowed) {
+        const matchedOther = knownVars.find(
+          (v) => v.name.toLowerCase() === rawAxis.toLowerCase(),
+        );
+        if (matchedOther) {
+          return {
+            error: {
+              success: false,
+              message: `Variable '${rawAxis}' belongs to category '${matchedOther.category}', which cannot be selected as an independent variable. In the WebIridium GUI, only 'Time' and Floating Species can be selected as the independent X-axis variable. Available independent variables: [${allowedNames.join(", ")}]`,
+              error: "INVALID_INDEPENDENT_VARIABLE",
+            },
+          };
+        }
+        return {
+          error: {
+            success: false,
+            message: `Unknown variable '${rawAxis}' for independent axis. Allowed options: [${allowedNames.join(", ")}]`,
+            error: "UNKNOWN_SPECIES",
+          },
+        };
+      }
+      targetAxis = matchedAllowed.name;
+    }
+  }
+
+  // 2. Validate that all requested species in visibleSpecies / hiddenSpecies exist
+  if (allKnownVariables.length > 0) {
+    const invalidSpecies: string[] = [];
+    for (const list of [args.visibleSpecies, args.hiddenSpecies]) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        const sName = String(item).trim();
+        if (sName && !findVarName(sName)) {
+          invalidSpecies.push(sName);
+        }
+      }
+    }
+
+    if (invalidSpecies.length > 0) {
+      const uniqueInvalid = Array.from(new Set(invalidSpecies));
+      const plottableList = allKnownVariables.filter(
+        (n) => n.toLowerCase() !== "time",
+      );
+      return {
+        error: {
+          success: false,
+          error: "UNKNOWN_SPECIES",
+          message: `Cannot configure plot: species [${uniqueInvalid.map((s) => `'${s}'`).join(", ")}] do not exist in the active model. Available plottable species: [${plottableList.join(", ")}]`,
+        },
+      };
+    }
+  }
+
+  return { resolved: { allKnownVariables, findVarName, targetAxis } };
+};
+
+const validateRunSimulation = (
+  args: ToolArgs,
+  { get }: ToolContext,
+): ToolExecutionResult | null => {
+  if (!get(hasActiveProjectAtom)) return noActiveProjectResult();
+
+  const mode =
+    (typeof args.mode === "string" ? args.mode : undefined) ?? "timeCourse";
+  const sim = get(simulatorAtom);
+  const simName = getSimulatorName(sim);
+
+  if (mode === "steadyState" && !sim.capabilities.canRunSteadyState) {
+    return {
+      success: false,
+      error: "STEADY_STATE_UNSUPPORTED",
+      message: `The active simulator '${simName}' does not support steady-state computation. Switch to COPASI or RoadRunner (Server) using 'select_simulator'.`,
+    };
+  }
+
+  if (
+    mode === "parameterScan" &&
+    get(parameterScanOptionsAtom).mode === "steadyState" &&
+    !sim.capabilities.canRunSteadyState
+  ) {
+    return {
+      success: false,
+      error: "STEADY_STATE_UNSUPPORTED",
+      message: `The active simulator '${simName}' does not support steady-state parameter scans. Switch to COPASI or RoadRunner (Server) using 'select_simulator'.`,
+    };
+  }
+  return null;
+};
+
+const validateSelectSimulator = (
+  args: ToolArgs,
+): ToolExecutionResult | null => {
+  const targetName = String(args.simulatorName);
+  if (!SIMULATOR_LIST.includes(targetName)) {
+    return {
+      success: false,
+      message: `Unknown simulator '${targetName}'. Supported options: ${SIMULATOR_LIST.join(", ")}.`,
+      error: "UNKNOWN_SIMULATOR",
+    };
+  }
+  return null;
+};
+
+const validateUpdateModel = (
+  args: ToolArgs,
+  { get }: ToolContext,
+): ToolExecutionResult | null => {
+  if (!get(hasActiveProjectAtom)) return noActiveProjectResult();
+  if (!String(args.modelCode || "").trim()) {
+    return {
+      success: false,
+      message: "Model code cannot be empty.",
+      error: "EMPTY_MODEL_CODE",
+    };
+  }
+  return null;
+};
 
 export const configureTimeCourseTool: AgentTool = {
   name: "configure_time_course",
@@ -64,14 +418,15 @@ export const configureTimeCourseTool: AgentTool = {
     const currentEnd = current?.endTime ?? 10;
     const currentPoints = current?.numberOfPoints ?? 100;
 
-    const newStart =
-      args.startTime !== undefined ? Number(args.startTime) : currentStart;
-    const newEnd =
-      args.endTime !== undefined ? Number(args.endTime) : currentEnd;
-    const newPoints =
-      args.numberOfPoints !== undefined
-        ? Number(args.numberOfPoints)
-        : currentPoints;
+    const {
+      startTime: newStart,
+      endTime: newEnd,
+      numberOfPoints: newPoints,
+    } = resolveTimeCourseArgs(args, {
+      startTime: currentStart,
+      endTime: currentEnd,
+      numberOfPoints: currentPoints,
+    });
 
     const changes: StateChangeItem[] = [];
     if (newStart !== currentStart) {
@@ -171,42 +526,16 @@ export const configureTimeCourseTool: AgentTool = {
     },
     required: ["endTime"],
   },
-  execute: async (args, { get, set }): Promise<ToolExecutionResult> => {
-    if (!get(hasActiveProjectAtom)) {
-      return {
-        success: false,
-        message:
-          "No simulation project is currently open. Please open or create a project first.",
-        error: "NO_ACTIVE_PROJECT",
-      };
-    }
+  validate: validateTimeCourse,
+  execute: async (args, context): Promise<ToolExecutionResult> => {
+    const invalid = validateTimeCourse(args, context);
+    if (invalid) return invalid;
+    const { get, set } = context;
 
-    const current = get(timeCourseParametersAtom);
-    const startTime =
-      typeof args.startTime === "number" ? args.startTime : current.startTime;
-    const endTime =
-      typeof args.endTime === "number" ? args.endTime : current.endTime;
-
-    if (typeof args.numberOfPoints === "number" && args.numberOfPoints <= 0) {
-      return {
-        success: false,
-        message: `Invalid numberOfPoints (${args.numberOfPoints}): must be a positive integer.`,
-        error: "INVALID_POINT_COUNT",
-      };
-    }
-
-    const numberOfPoints =
-      typeof args.numberOfPoints === "number" && args.numberOfPoints > 0
-        ? Math.round(args.numberOfPoints)
-        : current.numberOfPoints;
-
-    if (endTime <= startTime) {
-      return {
-        success: false,
-        message: `Invalid time range: endTime (${endTime}) must be strictly greater than startTime (${startTime}).`,
-        error: "INVALID_TIME_RANGE",
-      };
-    }
+    const { startTime, endTime, numberOfPoints } = resolveTimeCourseArgs(
+      args,
+      get(timeCourseParametersAtom),
+    );
 
     set(timeCourseParametersAtom, {
       startTime,
@@ -275,10 +604,7 @@ export const configureParameterScanTool: AgentTool = {
       ? Number(args.numberOfValues)
       : currentValues;
     const newDist = args.useLogarithmicDistribution ? "Logarithmic" : "Linear";
-    const newMode =
-      (typeof args.mode === "string" ? args.mode : undefined) ||
-      current?.mode ||
-      "timeCourse";
+    const newMode = resolveScanMode(args, current);
 
     return {
       summary: `Configure parameter scan on '${newParam}' from ${newMin} to ${newMax} and run scan`,
@@ -382,96 +708,17 @@ export const configureParameterScanTool: AgentTool = {
     },
     required: ["varyingParameter", "min", "max"],
   },
-  execute: async (args, { get, set }): Promise<ToolExecutionResult> => {
-    if (!get(hasActiveProjectAtom)) {
-      return {
-        success: false,
-        message:
-          "No simulation project is currently open. Please open or create a project first.",
-        error: "NO_ACTIVE_PROJECT",
-      };
-    }
+  validate: validateParameterScan,
+  execute: async (args, context): Promise<ToolExecutionResult> => {
+    const invalid = validateParameterScan(args, context);
+    if (invalid) return invalid;
+    const { get, set } = context;
 
     const current = get(parameterScanOptionsAtom);
     const min = Number(args.min);
     const max = Number(args.max);
     const paramName = String(args.varyingParameter || "").trim();
-
-    if (!paramName) {
-      return {
-        success: false,
-        message: "A parameter name must be provided for parameter scanning.",
-        error: "MISSING_PARAMETER_NAME",
-      };
-    }
-
-    const allVars = get(variablesAtom) || [];
-    if (allVars.length > 0) {
-      const settableParams = allVars
-        .filter((v) => v.type === "settable")
-        .map((v) => v.name);
-      const targetVar = allVars.find((v) => v.name === paramName);
-
-      if (!targetVar) {
-        const settableList =
-          settableParams.length > 0
-            ? ` Valid settable parameters: [${settableParams.join(", ")}].`
-            : "";
-        return {
-          success: false,
-          message: `Cannot scan parameter '${paramName}': variable does not exist in the active model.${settableList}`,
-          error: "INVALID_VARYING_PARAMETER",
-        };
-      }
-
-      if (targetVar.type !== "settable") {
-        const settableList =
-          settableParams.length > 0
-            ? ` Valid settable parameters: [${settableParams.join(", ")}].`
-            : "";
-        return {
-          success: false,
-          message: `Cannot scan variable '${paramName}': variable has type '${targetVar.type}' (category '${targetVar.category}') and is not settable for parameter scans. Only settable parameters can be scanned.${settableList}`,
-          error: "PARAMETER_NOT_SETTABLE",
-        };
-      }
-    }
-
-    if (isNaN(min) || isNaN(max)) {
-      return {
-        success: false,
-        message: "Parameters 'min' and 'max' must be valid numbers.",
-        error: "INVALID_SCAN_BOUNDS",
-      };
-    }
-
-    if (max <= min) {
-      return {
-        success: false,
-        message: `Invalid scan bounds: max (${max}) must be strictly greater than min (${min}).`,
-        error: "INVALID_SCAN_BOUNDS",
-      };
-    }
-
     const useLogarithmicDistribution = Boolean(args.useLogarithmicDistribution);
-    if (useLogarithmicDistribution && (min <= 0 || max <= 0)) {
-      return {
-        success: false,
-        message: `Logarithmic scan requires strictly positive boundaries (min=${min}, max=${max} > 0).`,
-        error: "LOG_SCAN_NON_POSITIVE_MIN",
-      };
-    }
-
-    const sim = get(simulatorAtom);
-    const simName = getSimulatorName(sim);
-
-    if (args.mode === "steadyState" && !sim.capabilities.canRunSteadyState) {
-      return {
-        success: false,
-        error: "STEADY_STATE_UNSUPPORTED",
-        message: `The active simulator '${simName}' does not support steady-state computation. Switch to COPASI or RoadRunner (Server) using 'select_simulator'.`,
-      };
-    }
 
     const updatedOptions = {
       ...current,
@@ -483,10 +730,7 @@ export const configureParameterScanTool: AgentTool = {
           ? Math.round(args.numberOfValues)
           : current.numberOfValues,
       useLogarithmicDistribution,
-      mode:
-        args.mode === "steadyState"
-          ? ("steadyState" as const)
-          : ("timeCourse" as const),
+      mode: resolveScanMode(args, current),
       useNumberList: false,
     };
 
@@ -704,117 +948,18 @@ export const curatePlotDisplayTool: AgentTool = {
       },
     },
   },
-  execute: async (args, { get, set }): Promise<ToolExecutionResult> => {
-    if (!get(hasActiveProjectAtom)) {
-      return {
-        success: false,
-        message:
-          "No simulation project is currently open. Please open or create a project first.",
-        error: "NO_ACTIVE_PROJECT",
-      };
-    }
+  validate: (args, context) => {
+    const outcome = resolvePlotTargets(args, context);
+    return "error" in outcome ? outcome.error : null;
+  },
+  execute: async (args, context): Promise<ToolExecutionResult> => {
+    // 1-2. Validate axis and species upfront BEFORE modifying any state
+    const outcome = resolvePlotTargets(args, context);
+    if ("error" in outcome) return outcome.error;
+    const { allKnownVariables, findVarName, targetAxis } = outcome.resolved;
+    const { get, set } = context;
 
-    const currentSettings = get(variableSettingssAtom);
-    const updatedSettings = { ...currentSettings };
-    const knownVars = get(variablesAtom);
-    const knownVarNames = knownVars.map((v) =>
-      typeof v === "string" ? v : (v as { name: string }).name,
-    );
-    const allKnownVariables: string[] = Array.from(
-      new Set(
-        knownVarNames.length > 0
-          ? [...knownVarNames, ...Object.keys(currentSettings)]
-          : Object.keys(currentSettings),
-      ),
-    );
-
-    const findVarName = (input: string): string | undefined => {
-      const trimmed = input.trim();
-      return allKnownVariables.find(
-        (v) => v.toLowerCase() === trimmed.toLowerCase(),
-      );
-    };
-
-    // 1. Validate independent axis upfront BEFORE modifying any state
-    let targetAxis: string | undefined;
-    if (
-      args.independentAxis !== undefined &&
-      args.independentAxis !== null &&
-      args.independentAxis !== ""
-    ) {
-      const rawAxis = String(args.independentAxis).trim();
-      const timeVarName =
-        knownVars.find((v) => v.category === "Time")?.name ?? "Time";
-
-      const allowedVars = knownVars.filter((v) =>
-        ALLOWED_INDEPENDENT_VARIABLE_CATEGORIES.has(v.category),
-      );
-      const allowedNames = [
-        "Time",
-        ...allowedVars.filter((v) => v.category !== "Time").map((v) => v.name),
-      ];
-
-      if (rawAxis.toLowerCase() === "time") {
-        targetAxis = timeVarName;
-      } else {
-        const matchedAllowed = allowedVars.find(
-          (v) => v.name.toLowerCase() === rawAxis.toLowerCase(),
-        );
-        if (!matchedAllowed) {
-          const matchedOther = knownVars.find(
-            (v) => v.name.toLowerCase() === rawAxis.toLowerCase(),
-          );
-          if (matchedOther) {
-            return {
-              success: false,
-              message: `Variable '${rawAxis}' belongs to category '${matchedOther.category}', which cannot be selected as an independent variable. In the WebIridium GUI, only 'Time' and Floating Species can be selected as the independent X-axis variable. Available independent variables: [${allowedNames.join(", ")}]`,
-              error: "INVALID_INDEPENDENT_VARIABLE",
-            };
-          }
-          return {
-            success: false,
-            message: `Unknown variable '${rawAxis}' for independent axis. Allowed options: [${allowedNames.join(", ")}]`,
-            error: "UNKNOWN_SPECIES",
-          };
-        }
-        targetAxis = matchedAllowed.name;
-      }
-    }
-
-    // 2. Validate that all requested species in visibleSpecies / hiddenSpecies exist
-    if (allKnownVariables.length > 0) {
-      const invalidSpecies: string[] = [];
-
-      if (Array.isArray(args.visibleSpecies)) {
-        for (const item of args.visibleSpecies) {
-          const sName = String(item).trim();
-          if (sName && !findVarName(sName)) {
-            invalidSpecies.push(sName);
-          }
-        }
-      }
-
-      if (Array.isArray(args.hiddenSpecies)) {
-        for (const item of args.hiddenSpecies) {
-          const sName = String(item).trim();
-          if (sName && !findVarName(sName)) {
-            invalidSpecies.push(sName);
-          }
-        }
-      }
-
-      if (invalidSpecies.length > 0) {
-        const uniqueInvalid = Array.from(new Set(invalidSpecies));
-        const plottableList = allKnownVariables.filter(
-          (n) => n.toLowerCase() !== "time",
-        );
-        return {
-          success: false,
-          error: "UNKNOWN_SPECIES",
-          message: `Cannot configure plot: species [${uniqueInvalid.map((s) => `'${s}'`).join(", ")}] do not exist in the active model. Available plottable species: [${plottableList.join(", ")}]`,
-        };
-      }
-    }
+    const updatedSettings = { ...get(variableSettingssAtom) };
 
     // 3. Compute updated variable visibility settings
     let changed = false;
@@ -972,44 +1117,15 @@ export const runSimulationTool: AgentTool = {
       },
     },
   },
-  execute: async (args, { get, set }): Promise<ToolExecutionResult> => {
-    if (!get(hasActiveProjectAtom)) {
-      return {
-        success: false,
-        message:
-          "No simulation project is currently open. Please open or create a project first.",
-        error: "NO_ACTIVE_PROJECT",
-      };
-    }
+  validate: validateRunSimulation,
+  execute: async (args, context): Promise<ToolExecutionResult> => {
+    const invalid = validateRunSimulation(args, context);
+    if (invalid) return invalid;
+    const { set } = context;
 
     const mode =
       (typeof args.mode === "string" ? args.mode : undefined) ?? "timeCourse";
     const resetInitialConditions = args.resetInitialConditions !== false;
-
-    const sim = get(simulatorAtom);
-    const simName = getSimulatorName(sim);
-
-    if (mode === "steadyState" && !sim.capabilities.canRunSteadyState) {
-      return {
-        success: false,
-        error: "STEADY_STATE_UNSUPPORTED",
-        message: `The active simulator '${simName}' does not support steady-state computation. Switch to COPASI or RoadRunner (Server) using 'select_simulator'.`,
-      };
-    }
-
-    if (mode === "parameterScan") {
-      const scanOptions = get(parameterScanOptionsAtom);
-      if (
-        scanOptions.mode === "steadyState" &&
-        !sim.capabilities.canRunSteadyState
-      ) {
-        return {
-          success: false,
-          error: "STEADY_STATE_UNSUPPORTED",
-          message: `The active simulator '${simName}' does not support steady-state parameter scans. Switch to COPASI or RoadRunner (Server) using 'select_simulator'.`,
-        };
-      }
-    }
 
     try {
       let simResult: SimulationOperationResult;
@@ -1112,15 +1228,11 @@ export const selectSimulatorTool: AgentTool = {
     },
     required: ["simulatorName"],
   },
+  validate: validateSelectSimulator,
   execute: (args, { get, set }): ToolExecutionResult => {
+    const invalid = validateSelectSimulator(args);
+    if (invalid) return invalid;
     const targetName = String(args.simulatorName);
-    if (!SIMULATOR_LIST.includes(targetName)) {
-      return {
-        success: false,
-        message: `Unknown simulator '${targetName}'. Supported options: ${SIMULATOR_LIST.join(", ")}.`,
-        error: "UNKNOWN_SIMULATOR",
-      };
-    }
 
     set(updateSimulatorAtom, targetName);
     const active = getSimulatorName(get(simulatorAtom));
@@ -1265,34 +1377,58 @@ export const updateAntimonyModelTool: AgentTool = {
     },
     required: ["modelCode", "explanation"],
   },
-  execute: async (args, { get, set }): Promise<ToolExecutionResult> => {
-    if (!get(hasActiveProjectAtom)) {
-      return {
-        success: false,
-        message:
-          "No simulation project is currently open. Please open or create a project first.",
-        error: "NO_ACTIVE_PROJECT",
-      };
-    }
+  validate: validateUpdateModel,
+  execute: async (args, context): Promise<ToolExecutionResult> => {
+    const invalid = validateUpdateModel(args, context);
+    if (invalid) return invalid;
+    const { get, set } = context;
 
     const newCode = String(args.modelCode || "").trim();
-    if (!newCode) {
-      return {
-        success: false,
-        message: "Model code cannot be empty.",
-        error: "EMPTY_MODEL_CODE",
-      };
+    const previousCode = get(editorContentAtom) || "";
+
+    let updateResult: UpdateEditorContentResult | undefined;
+    let thrown: unknown;
+    try {
+      updateResult = await set(updateEditorContentAtom, {
+        content: newCode,
+        skipDebounce: true,
+      });
+    } catch (err: unknown) {
+      thrown = err;
     }
 
-    const updateResult = await set(updateEditorContentAtom, {
-      content: newCode,
-      skipDebounce: true,
-    });
-
-    if (updateResult && updateResult.type === "failure") {
+    const failed =
+      thrown !== undefined ||
+      (updateResult !== undefined && updateResult.type === "failure");
+    if (failed) {
+      // The editor atom writes the new content BEFORE compiling it, so a failed
+      // compile would otherwise leave the user's model replaced by broken code.
+      // The restore is checked by what the editor holds afterwards (the previous
+      // code may itself fail to compile, which still counts as restored).
+      try {
+        await set(updateEditorContentAtom, {
+          content: previousCode,
+          skipDebounce: true,
+        });
+      } catch {
+        // Checked below
+      }
+      const restored = (get(editorContentAtom) || "") === previousCode;
+      const reason =
+        thrown !== undefined
+          ? thrown instanceof Error
+            ? thrown.message
+            : typeof thrown === "string"
+              ? thrown
+              : "unexpected error"
+          : updateResult?.type === "failure"
+            ? updateResult.message
+            : "unknown error";
       return {
         success: false,
-        message: `Model update compilation failed: ${updateResult.message}`,
+        message: restored
+          ? `Model update compilation failed: ${reason}. The previous model code was restored; no changes were applied.`
+          : `Model update compilation failed: ${reason}. Restoring the previous model code also failed, so the editor may now contain the rejected code. Tell the user to check the editor.`,
         error: "MODEL_COMPILATION_ERROR",
       };
     }
@@ -1373,15 +1509,11 @@ export const saveProjectTool: AgentTool = {
       },
     },
   },
-  execute: async (args, { get, set }): Promise<ToolExecutionResult> => {
-    if (!get(hasActiveProjectAtom)) {
-      return {
-        success: false,
-        message:
-          "No simulation project is currently open. Please open or create a project first.",
-        error: "NO_ACTIVE_PROJECT",
-      };
-    }
+  validate: validateHasProject,
+  execute: async (args, context): Promise<ToolExecutionResult> => {
+    const invalid = validateHasProject(args, context);
+    if (invalid) return invalid;
+    const { get, set } = context;
 
     if (args.name) {
       const currentMeta = get(metadataAtom);

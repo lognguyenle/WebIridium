@@ -73,9 +73,24 @@ export interface CommittedActionRecord {
   status: "committed" | "discarded" | "reverted";
   timestamp: number;
   revertData?: Record<string, any>;
+  /**
+   * Project the action was applied to. Revert / re-apply are only allowed
+   * while this same project is open, so stale revert data can never be
+   * written into a different project.
+   */
+  projectId?: string | null;
 }
 
 export interface AgentTool extends ToolDefinition {
+  /**
+   * Side-effect-free input validation. Runs BEFORE the confirmation prompt,
+   * so the user is never asked to approve an action that cannot succeed.
+   * Returns a failure result to reject the call, or null when inputs are valid.
+   */
+  validate?: (
+    args: Record<string, any>,
+    context: ToolContext,
+  ) => ToolExecutionResult | null;
   execute: (
     args: Record<string, any>,
     context: ToolContext,
@@ -113,6 +128,8 @@ export interface ExecutedToolRecord {
   changes?: StateChangeItem[];
   consequences?: string[];
   revertData?: Record<string, any>;
+  /** Project the tool ran against (see CommittedActionRecord.projectId). */
+  projectId?: string | null;
 }
 
 export interface HarnessProgressUpdate {
@@ -161,7 +178,7 @@ export interface AgentTurnDebug {
 }
 
 export interface AgentDebugInfo {
-  provider: "anthropic" | "openai";
+  provider: "anthropic" | "openai" | "google";
   model: string;
   systemPrompt: string;
   initialMessages: Array<{ role: "user" | "llm"; text: string }>;

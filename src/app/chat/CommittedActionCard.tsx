@@ -1,11 +1,13 @@
 import clsx from "clsx";
 import type { CommittedActionRecord } from "@/features/chat/harness";
 import styles from "../ChatPanel.module.css";
+import { isActionInProject } from "./useChatEngine";
 
 export interface CommittedActionCardProps {
   messageId: string;
   action: CommittedActionRecord;
   isReverting: boolean;
+  currentProjectId: string | null;
   onRevertAction: (messageId: string, actionId: string) => void;
   onReapplyAction: (messageId: string, actionId: string) => void;
 }
@@ -14,11 +16,18 @@ export const CommittedActionCard = ({
   messageId,
   action,
   isReverting,
+  currentProjectId,
   onRevertAction,
   onReapplyAction,
 }: CommittedActionCardProps) => {
-  const canRevert = action.status === "committed" && Boolean(action.revertData);
-  const canReapply = action.status === "reverted";
+  const inProject = isActionInProject(action, currentProjectId);
+  const canRevert =
+    inProject && action.status === "committed" && Boolean(action.revertData);
+  const canReapply = inProject && action.status === "reverted";
+  const showProjectNotice =
+    !inProject &&
+    (action.status === "reverted" ||
+      (action.status === "committed" && Boolean(action.revertData)));
 
   return (
     <div
@@ -116,6 +125,14 @@ export const CommittedActionCard = ({
           )}
         </div>
       )}
+      {showProjectNotice && (
+        <div className={styles.committedActionFooter}>
+          <span>
+            Revert unavailable: this change was made in a different project (or
+            the conversation was imported).
+          </span>
+        </div>
+      )}
     </div>
   );
 };
@@ -124,6 +141,7 @@ export interface CommittedActionsListProps {
   messageId: string;
   actions: CommittedActionRecord[];
   revertingActionId: string | null;
+  currentProjectId: string | null;
   onRevertAction: (messageId: string, actionId: string) => void;
   onReapplyAction: (messageId: string, actionId: string) => void;
 }
@@ -132,6 +150,7 @@ export const CommittedActionsList = ({
   messageId,
   actions,
   revertingActionId,
+  currentProjectId,
   onRevertAction,
   onReapplyAction,
 }: CommittedActionsListProps) => {
@@ -145,6 +164,7 @@ export const CommittedActionsList = ({
           messageId={messageId}
           action={action}
           isReverting={revertingActionId === action.id}
+          currentProjectId={currentProjectId}
           onRevertAction={onRevertAction}
           onReapplyAction={onReapplyAction}
         />
