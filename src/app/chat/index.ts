@@ -15,3 +15,5 @@ export * from "./MessageToolbar";
 export * from "./MessageInfoModal";
 export * from "./useChatScroll";
 export * from "./useChatEngine";
+export * from "./MarkdownTable";
+export * from "./rehypeNumericColumns";

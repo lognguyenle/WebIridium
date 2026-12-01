@@ -24,7 +24,8 @@ export const DEFAULT_SYSTEM_PROMPT =
   "You are a systems biologist assistant that specializes in a biological compound and reaction modeling language named Antimony that is based off of SBML, help the user debug and analyze their models that are written in Antimony";
 
 export const MASTER_PROMPT =
-  "You should always use LaTeX for math equations. You can use inline math like $E=mc^2$ or block math like $$E=mc^2$$.";
+  "You should always use LaTeX for math equations. You can use inline math like $E=mc^2$ or block math like $$E=mc^2$$. " +
+  "Use Markdown tables when showing several values side by side, such as parameter values or simulation results. Keep them to the columns and rows the user needs, and summarize long results instead of copying every row.";
 
 export const systemPromptAtom = atomWithStorage<string>(
   "chat_systemPrompt",
