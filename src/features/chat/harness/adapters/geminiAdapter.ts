@@ -9,6 +9,11 @@
  */
 
 import { type AgentTool, type ToolCall, type TokenUsage } from "../types";
+import {
+  isEventStream,
+  parseEventJson,
+  readServerSentEvents,
+} from "./streaming";
 
 export const GEMINI_API_BASE =
   "https://generativelanguage.googleapis.com/v1beta";
@@ -72,6 +77,62 @@ export interface GeminiCallResult {
   finishReason?: string;
 }
 
+const isPlainText = (p: GeminiPart): boolean =>
+  typeof p.text === "string" && !p.functionCall && !p.functionResponse;
+
+/**
+ * Merges streamed generateContent chunks into one response. Adjacent text
+ * parts of the same kind are joined, function calls stay separate, and any
+ * thoughtSignature is kept on the part it arrived with, so the model turn can
+ * be re-sent exactly as the model produced it.
+ */
+const readGeminiStream = async (
+  resp: Response,
+  onTextDelta: (delta: string) => void,
+): Promise<GeminiGenerateContentResponse> => {
+  const parts: GeminiPart[] = [];
+  const merged: GeminiGenerateContentResponse = {};
+  let finishReason: string | undefined;
+
+  await readServerSentEvents(resp, ({ data }) => {
+    const chunk = parseEventJson<
+      GeminiGenerateContentResponse & { error?: { message?: string } }
+    >("Gemini", data);
+    if (chunk.error) {
+      throw new Error(
+        `Gemini error (stream): ${chunk.error.message ?? "unknown error"}`,
+      );
+    }
+    const candidate = chunk.candidates?.[0];
+    for (const part of candidate?.content?.parts ?? []) {
+      if (isPlainText(part) && !part.thought && part.text) {
+        onTextDelta(part.text);
+      }
+      const prev = parts[parts.length - 1];
+      if (
+        prev &&
+        isPlainText(prev) &&
+        isPlainText(part) &&
+        Boolean(prev.thought) === Boolean(part.thought) &&
+        !prev.thoughtSignature
+      ) {
+        prev.text = (prev.text ?? "") + (part.text ?? "");
+        if (part.thoughtSignature)
+          prev.thoughtSignature = part.thoughtSignature;
+      } else {
+        parts.push({ ...part });
+      }
+    }
+    if (candidate?.finishReason) finishReason = candidate.finishReason;
+    if (chunk.usageMetadata) merged.usageMetadata = chunk.usageMetadata;
+    if (chunk.modelVersion) merged.modelVersion = chunk.modelVersion;
+    if (chunk.responseId) merged.responseId = chunk.responseId;
+  });
+
+  merged.candidates = [{ content: { role: "model", parts }, finishReason }];
+  return merged;
+};
+
 export const callGeminiApi = async (params: {
   apiKey: string;
   model: string;
@@ -79,6 +140,9 @@ export const callGeminiApi = async (params: {
   contents: GeminiContent[];
   tools?: AgentTool[];
   maxOutputTokens?: number;
+  /** When set, the response is streamed and each text delta is passed here. */
+  onTextDelta?: (delta: string) => void;
+  signal?: AbortSignal;
 }): Promise<GeminiCallResult> => {
   const payload: Record<string, unknown> = {
     contents: params.contents,
@@ -105,24 +169,30 @@ export const callGeminiApi = async (params: {
     ];
   }
 
-  const resp = await fetch(
-    `${GEMINI_API_BASE}/models/${encodeURIComponent(params.model)}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": params.apiKey,
-      },
-      body: JSON.stringify(payload),
+  const model = encodeURIComponent(params.model);
+  const url = params.onTextDelta
+    ? `${GEMINI_API_BASE}/models/${model}:streamGenerateContent?alt=sse`
+    : `${GEMINI_API_BASE}/models/${model}:generateContent`;
+
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": params.apiKey,
     },
-  );
+    body: JSON.stringify(payload),
+    ...(params.signal ? { signal: params.signal } : {}),
+  });
 
   if (!resp.ok) {
     const errorBody = await resp.text();
     throw new Error(`Gemini error (${resp.status}): ${errorBody}`);
   }
 
-  const data = (await resp.json()) as GeminiGenerateContentResponse;
+  const data =
+    params.onTextDelta && isEventStream(resp)
+      ? await readGeminiStream(resp, params.onTextDelta)
+      : ((await resp.json()) as GeminiGenerateContentResponse);
   const candidate = data.candidates?.[0];
   const parts = candidate?.content?.parts ?? [];
 

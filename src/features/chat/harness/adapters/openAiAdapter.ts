@@ -7,6 +7,11 @@
  */
 
 import { type AgentTool, type ToolCall, type TokenUsage } from "../types";
+import {
+  isEventStream,
+  parseEventJson,
+  readServerSentEvents,
+} from "./streaming";
 
 export interface OpenAiMessageContentPart {
   type?: string;
@@ -159,7 +164,61 @@ export interface CallOpenAiParams {
   tools?: AgentTool[];
   maxOutputTokens?: number;
   maxTokens?: number;
+  /** When set, the response is streamed and each text delta is passed here. */
+  onTextDelta?: (delta: string) => void;
+  signal?: AbortSignal;
 }
+
+/**
+ * Reads a Responses API event stream. Text deltas go to `onTextDelta`; the
+ * final `response.completed` / `response.incomplete` event carries the full
+ * response object, which is parsed exactly like a non-streamed reply.
+ */
+const readOpenAiStream = async (
+  resp: Response,
+  onTextDelta: (delta: string) => void,
+): Promise<OpenAiResponsesApiResponse> => {
+  let finalResponse: OpenAiResponsesApiResponse | null = null;
+  await readServerSentEvents(resp, ({ data }) => {
+    if (data === "[DONE]") return;
+    const event = parseEventJson<{
+      type?: string;
+      delta?: string;
+      response?: OpenAiResponsesApiResponse & {
+        error?: { message?: string } | null;
+      };
+      message?: string;
+      error?: { message?: string };
+    }>("OpenAI", data);
+    switch (event.type) {
+      case "response.output_text.delta":
+        if (typeof event.delta === "string" && event.delta) {
+          onTextDelta(event.delta);
+        }
+        break;
+      case "response.completed":
+      case "response.incomplete":
+        finalResponse = event.response ?? null;
+        break;
+      case "response.failed":
+        throw new Error(
+          `OpenAI Responses API error (stream): ${event.response?.error?.message ?? "response failed"}`,
+        );
+      case "error":
+        throw new Error(
+          `OpenAI Responses API error (stream): ${event.message ?? event.error?.message ?? "unknown error"}`,
+        );
+      default:
+        break;
+    }
+  });
+  if (!finalResponse) {
+    throw new Error(
+      "OpenAI Responses API error (stream): stream ended without a final response",
+    );
+  }
+  return finalResponse;
+};
 
 export const callOpenAiApi = async (
   params: CallOpenAiParams,
@@ -219,6 +278,10 @@ export const callOpenAiApi = async (
     payload.tools = openAiTools;
   }
 
+  if (params.onTextDelta) {
+    payload.stream = true;
+  }
+
   const resp = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
@@ -226,6 +289,7 @@ export const callOpenAiApi = async (
       Authorization: `Bearer ${params.apiKey}`,
     },
     body: JSON.stringify(payload),
+    ...(params.signal ? { signal: params.signal } : {}),
   });
 
   if (!resp.ok) {
@@ -235,7 +299,10 @@ export const callOpenAiApi = async (
     );
   }
 
-  const data = (await resp.json()) as OpenAiResponsesApiResponse;
+  const data =
+    params.onTextDelta && isEventStream(resp)
+      ? await readOpenAiStream(resp, params.onTextDelta)
+      : ((await resp.json()) as OpenAiResponsesApiResponse);
 
   const rawOutputItems: OpenAiResponseOutputItem[] = data.output ?? [];
   const parsedToolCalls: ToolCall[] = [];

@@ -192,6 +192,8 @@ export interface AgentDebugInfo {
 
 export interface HarnessResponse {
   reply: string;
+  /** True when the user stopped the turn before the model finished. */
+  stopped?: boolean;
   executedTools: ExecutedToolRecord[];
   debugInfo?: AgentDebugInfo;
   timestamp?: number;

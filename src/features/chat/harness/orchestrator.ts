@@ -64,6 +64,13 @@ export interface OrchestratorParams {
   requireConfirmation?: boolean;
   onProgress?: (progress: HarnessProgressUpdate) => void;
   onConfirmAction?: (request: ConfirmationRequest) => Promise<boolean>;
+  /**
+   * When set, replies are streamed. Called with the full reply text so far
+   * (all rounds joined) every time new text arrives.
+   */
+  onReplyText?: (text: string) => void;
+  /** Aborting stops the turn: the current stream ends and no further tools run. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -143,9 +150,41 @@ interface ToolCallOutcome {
   isError: boolean;
 }
 
+export const SKIPPED_AFTER_FAILURE = "SKIPPED_AFTER_FAILURE";
+
+/** Result for a call that was not run because an earlier call in the same reply failed. */
+const skippedAfterFailure = (failed: {
+  name: string;
+  error: string;
+}): ToolExecutionResult => ({
+  success: false,
+  error: SKIPPED_AFTER_FAILURE,
+  message: `Not executed: the earlier call '${failed.name}' in this reply failed (${failed.error}), so the remaining calls were skipped and nothing was changed by this one. Review that failure, then call the tools you still need again.`,
+});
+
+export const CANCELLED_BY_USER = "CANCELLED_BY_USER";
+
+const cancelledByUser = (): ToolExecutionResult => ({
+  success: false,
+  error: CANCELLED_BY_USER,
+  message: "Not executed: the user stopped the response.",
+});
+
+/** Joins each round's reply text into one message. */
+const joinRoundTexts = (texts: string[]): string =>
+  texts
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .join("\n\n");
+
+interface CallModelOptions {
+  onTextDelta?: (delta: string) => void;
+  signal?: AbortSignal;
+}
+
 interface ProviderSession {
   provider: AgentDebugInfo["provider"];
-  callModel: () => Promise<NormalizedTurn>;
+  callModel: (options: CallModelOptions) => Promise<NormalizedTurn>;
   appendTurn: (turn: NormalizedTurn, outcomes: ToolCallOutcome[]) => void;
 }
 
@@ -203,7 +242,7 @@ const createAnthropicSession = (
 
   return {
     provider: "anthropic",
-    callModel: async () => {
+    callModel: async ({ onTextDelta, signal }) => {
       const turn = await callAnthropicApi({
         apiKey,
         model: params.model,
@@ -211,6 +250,8 @@ const createAnthropicSession = (
         messages,
         tools,
         maxTokens: resolveMaxOutputTokens(params.maxOutputTokens?.anthropic),
+        onTextDelta,
+        signal,
       });
       lastRawContent = turn.rawContent;
       return turn;
@@ -270,7 +311,7 @@ const createOpenAiSession = (
 
   return {
     provider: "openai",
-    callModel: async () => {
+    callModel: async ({ onTextDelta, signal }) => {
       const turn = await callOpenAiApi({
         apiKey,
         model: params.model,
@@ -278,6 +319,8 @@ const createOpenAiSession = (
         input,
         tools,
         maxOutputTokens: resolveMaxOutputTokens(params.maxOutputTokens?.openai),
+        onTextDelta,
+        signal,
       });
       lastRawOutputItems = turn.rawOutputItems;
       return turn;
@@ -339,7 +382,7 @@ const createGeminiSession = (
 
   return {
     provider: "google",
-    callModel: async () => {
+    callModel: async ({ onTextDelta, signal }) => {
       const turn = await callGeminiApi({
         apiKey,
         model: params.model,
@@ -347,6 +390,8 @@ const createGeminiSession = (
         contents,
         tools,
         maxOutputTokens: resolveMaxOutputTokens(params.maxOutputTokens?.google),
+        onTextDelta,
+        signal,
       });
       lastRawContent = turn.rawContent;
       lastToolCalls = turn.toolCalls;
@@ -431,12 +476,17 @@ export const executeHarnessTurn = async (
   let resolvedModel = params.model;
   let turnCount = 0;
   let stepCount = 0;
-  let finalReply = "";
+  // Reply text from every round, joined into one message at the end
+  const roundTexts: string[] = [];
+  let stopped = false;
+  const isAborted = () => Boolean(params.signal?.aborted);
 
   const buildResponse = (): HarnessResponse => {
     const aggregatedUsage = aggregateUsage(turnDebugs);
+    const joined = joinRoundTexts(roundTexts);
     return {
-      reply: finalReply || describeToolOutcomes(executedTools),
+      reply: joined || (stopped ? "" : describeToolOutcomes(executedTools)),
+      ...(stopped ? { stopped: true } : {}),
       executedTools,
       timestamp: latestTimestamp,
       usage: aggregatedUsage,
@@ -543,6 +593,15 @@ export const executeHarnessTurn = async (
         revertData,
       });
 
+      if (!approved && isAborted()) {
+        // The user hit Stop while this confirmation was open
+        const cancelled = cancelledByUser();
+        return {
+          outcome: { call, output: cancelled, isError: false },
+          record: { ...baseRecord, ...described, result: cancelled },
+        };
+      }
+
       if (!approved) {
         const declineResult: ToolExecutionResult = {
           success: false,
@@ -595,6 +654,10 @@ export const executeHarnessTurn = async (
 
   try {
     while (turnCount < maxTurns) {
+      if (isAborted()) {
+        stopped = true;
+        break;
+      }
       turnCount++;
       params.onProgress?.({
         status: turnCount === 1 ? "thinking" : "synthesizing",
@@ -606,21 +669,87 @@ export const executeHarnessTurn = async (
       });
 
       const turnStart = Date.now();
-      const turn = await session.callModel();
+      let streamedText = "";
+      const onTextDelta = params.onReplyText
+        ? (delta: string) => {
+            streamedText += delta;
+            params.onReplyText?.(joinRoundTexts([...roundTexts, streamedText]));
+          }
+        : undefined;
+
+      let turn: NormalizedTurn;
+      try {
+        turn = await session.callModel({
+          onTextDelta,
+          signal: params.signal,
+        });
+      } catch (err: unknown) {
+        if (isAborted()) {
+          // Keep whatever text had streamed before the user hit Stop
+          roundTexts.push(streamedText);
+          stopped = true;
+          break;
+        }
+        throw err;
+      }
       const turnDurationMs = Date.now() - turnStart;
+      roundTexts.push(turn.text);
+      params.onReplyText?.(joinRoundTexts(roundTexts));
       latestTimestamp = turn.timestamp;
       if (turn.model) {
         resolvedModel = turn.model;
       }
 
+      // Run calls in order until one fails (error, rejected input, or user
+      // decline). The rest of the batch is skipped so nothing acts on a state
+      // the model did not expect; the model sees the failure and decides what
+      // to do next. Every call still gets a result, as the APIs require.
       const turnExecutedTools: ExecutedToolRecord[] = [];
       const outcomes: ToolCallOutcome[] = [];
+      let failedCall: { name: string; error: string } | null = null;
       for (const call of turn.toolCalls) {
         stepCount++;
+        if (isAborted()) {
+          const cancelled = cancelledByUser();
+          const record: ExecutedToolRecord = {
+            id: call.id,
+            name: call.name,
+            arguments: call.arguments,
+            result: cancelled,
+            turn: turnCount,
+            step: stepCount,
+          };
+          executedTools.push(record);
+          turnExecutedTools.push(record);
+          outcomes.push({ call, output: cancelled, isError: false });
+          continue;
+        }
+        if (failedCall) {
+          const skipped = skippedAfterFailure(failedCall);
+          const record: ExecutedToolRecord = {
+            id: call.id,
+            name: call.name,
+            arguments: call.arguments,
+            result: skipped,
+            turn: turnCount,
+            step: stepCount,
+          };
+          executedTools.push(record);
+          turnExecutedTools.push(record);
+          outcomes.push({ call, output: skipped, isError: false });
+          continue;
+        }
+
         const { outcome, record } = await runToolCall(call, turn);
         executedTools.push(record);
         turnExecutedTools.push(record);
         outcomes.push(outcome);
+        if (outcome.output?.success === false) {
+          failedCall = {
+            name: call.name,
+            error: outcome.output.error || "FAILED",
+          };
+        }
       }
 
       turnDebugs.push({
@@ -637,16 +766,16 @@ export const executeHarnessTurn = async (
       });
 
       if (turn.toolCalls.length === 0) {
-        finalReply = turn.text || finalReply || "(no response)";
+        break;
+      }
+
+      if (isAborted()) {
+        stopped = true;
         break;
       }
 
       // Feed tool observations back to the model for the next turn
       session.appendTurn(turn, outcomes);
-
-      if (turn.text) {
-        finalReply = turn.text;
-      }
     }
   } catch (err: unknown) {
     // Tools that already ran changed app state; hand them back so the UI can

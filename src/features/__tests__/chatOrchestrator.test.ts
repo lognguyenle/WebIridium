@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   executeHarnessTurn,
   HarnessTurnError,
+  SKIPPED_AFTER_FAILURE,
 } from "../chat/harness/orchestrator";
 import {
   type AgentTool,
@@ -1411,6 +1412,181 @@ describe("executeHarnessTurn multi-turn action orchestration", () => {
           context: mockContext,
         }),
       ).rejects.toThrow(/Gemini API key is missing/);
+    });
+  });
+  describe("multiple tool calls in one reply", () => {
+    type Body = { messages: Array<{ role: string; content: unknown }> };
+
+    const mockClaude = (responses: Array<Record<string, unknown>>) => {
+      const bodies: Body[] = [];
+      let i = 0;
+      global.fetch = vi
+        .fn()
+        .mockImplementation((_url: string, init: { body: string }) => {
+          bodies.push(JSON.parse(init.body) as Body);
+          const next = responses[Math.min(i++, responses.length - 1)];
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(next),
+          });
+        });
+      return bodies;
+    };
+
+    const batchReply = (names: string[]) => ({
+      content: names.map((name, i) => ({
+        type: "tool_use",
+        id: `toolu_${i + 1}`,
+        name,
+        input: {},
+      })),
+      stop_reason: "tool_use",
+    });
+    const textReply = (text: string) => ({
+      content: [{ type: "text", text }],
+      stop_reason: "end_turn",
+    });
+
+    const makeTool = (
+      name: string,
+      opts: { fails?: boolean; invalid?: boolean } = {},
+    ): AgentTool => ({
+      name,
+      description: name,
+      mutatesState: true,
+      parameters: { type: "object", properties: {} },
+      ...(opts.invalid
+        ? {
+            validate: () => ({
+              success: false,
+              message: "bad input",
+              error: "UNKNOWN_SPECIES",
+            }),
+          }
+        : {}),
+      execute: vi
+        .fn()
+        .mockResolvedValue(
+          opts.fails
+            ? { success: false, message: "boom", error: "SIMULATION_FAILED" }
+            : { success: true, message: `${name} done` },
+        ),
+    });
+
+    const lastToolResults = (body: Body) =>
+      body.messages.at(-1)!.content as Array<{
+        tool_use_id: string;
+        content: string;
+      }>;
+
+    it("should run every call in order when all succeed", async () => {
+      const bodies = mockClaude([
+        batchReply(["tool_a", "tool_b", "tool_c"]),
+        textReply("All done."),
+      ]);
+      const tools = ["tool_a", "tool_b", "tool_c"].map((n) => makeTool(n));
+
+      const result = await executeHarnessTurn({
+        model: "claude-sonnet-4-6",
+        claudeApiKey: "k",
+        messages: [{ role: "user", text: "do three things" }],
+        tools,
+        context: mockContext,
+        requireConfirmation: false,
+      });
+
+      tools.forEach((t) => expect(t.execute).toHaveBeenCalledTimes(1));
+      expect(result.executedTools.map((t) => t.result.success)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(lastToolResults(bodies[1])).toHaveLength(3);
+    });
+
+    it("should skip the rest of the batch after a failed call and report it to the model", async () => {
+      const bodies = mockClaude([
+        batchReply(["tool_a", "tool_b", "tool_c"]),
+        textReply("tool_b failed, fixing it."),
+      ]);
+      const toolA = makeTool("tool_a");
+      const toolB = makeTool("tool_b", { fails: true });
+      const toolC = makeTool("tool_c");
+
+      const result = await executeHarnessTurn({
+        model: "claude-sonnet-4-6",
+        claudeApiKey: "k",
+        messages: [{ role: "user", text: "do three things" }],
+        tools: [toolA, toolB, toolC],
+        context: mockContext,
+        requireConfirmation: false,
+      });
+
+      expect(toolA.execute).toHaveBeenCalledTimes(1);
+      expect(toolB.execute).toHaveBeenCalledTimes(1);
+      expect(toolC.execute).not.toHaveBeenCalled();
+
+      const [a, b, c] = result.executedTools;
+      expect(a.result.success).toBe(true);
+      expect(b.result.error).toBe("SIMULATION_FAILED");
+      expect(c.result.error).toBe(SKIPPED_AFTER_FAILURE);
+      expect(c.result.message).toContain("tool_b");
+      expect(c.revertData).toBeUndefined();
+
+      // The model gets a result for every call, including the skipped one
+      const sent = lastToolResults(bodies[1]);
+      expect(sent.map((r) => r.tool_use_id)).toEqual([
+        "toolu_1",
+        "toolu_2",
+        "toolu_3",
+      ]);
+      expect(sent[1].content).toContain("SIMULATION_FAILED");
+      expect(sent[2].content).toContain(SKIPPED_AFTER_FAILURE);
+      expect(result.reply).toBe("tool_b failed, fixing it.");
+    });
+
+    it("should stop the batch when a call fails validation, without asking to confirm the rest", async () => {
+      mockClaude([batchReply(["tool_a", "tool_b"]), textReply("ok")]);
+      const toolA = makeTool("tool_a", { invalid: true });
+      const toolB = makeTool("tool_b");
+      const confirm = vi.fn().mockResolvedValue(true);
+
+      const result = await executeHarnessTurn({
+        model: "claude-sonnet-4-6",
+        claudeApiKey: "k",
+        messages: [{ role: "user", text: "go" }],
+        tools: [toolA, toolB],
+        context: mockContext,
+        requireConfirmation: true,
+        onConfirmAction: confirm,
+      });
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(toolB.execute).not.toHaveBeenCalled();
+      expect(result.executedTools[1].result.error).toBe(SKIPPED_AFTER_FAILURE);
+    });
+
+    it("should stop the batch when the user declines a call", async () => {
+      mockClaude([batchReply(["tool_a", "tool_b"]), textReply("ok")]);
+      const toolA = makeTool("tool_a");
+      const toolB = makeTool("tool_b");
+      const confirm = vi.fn().mockResolvedValue(false);
+
+      const result = await executeHarnessTurn({
+        model: "claude-sonnet-4-6",
+        claudeApiKey: "k",
+        messages: [{ role: "user", text: "go" }],
+        tools: [toolA, toolB],
+        context: mockContext,
+        requireConfirmation: true,
+        onConfirmAction: confirm,
+      });
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(toolA.execute).not.toHaveBeenCalled();
+      expect(toolB.execute).not.toHaveBeenCalled();
+      expect(result.executedTools[0].result.error).toBe("USER_DECLINED_ACTION");
+      expect(result.executedTools[1].result.error).toBe(SKIPPED_AFTER_FAILURE);
     });
   });
 });
