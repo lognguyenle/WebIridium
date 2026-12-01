@@ -43,6 +43,8 @@ describe("assembleAgentSystemPrompt", () => {
     expect(prompt).toContain("interactive systems biology");
     expect(prompt).toContain("CRITICAL INDEPENDENT VARIABLE RULE");
     expect(prompt).toContain("<tool_calling_guidance>");
+    expect(prompt).toContain("<evidence_based_analysis>");
+    expect(prompt).toContain("read_simulation_results");
     expect(prompt).toContain("[LIVE APPLICATION STATE AT TIME OF REQUEST]");
     // Dynamic workbench state is excluded from system prompt to enable 100% prefix caching
     expect(prompt).not.toContain("<simulation_workbench_state>");

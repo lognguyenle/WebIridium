@@ -23,7 +23,15 @@ import {
   metadataAtom,
 } from "@/globals/project";
 import { simulationResultAtom, isSimulatingAtom } from "@/globals/simulation";
-import { currentRightPanelAtom, currentLeftPanelAtom } from "@/globals/layout";
+import {
+  currentRightPanelAtom,
+  currentLeftPanelAtom,
+  currentBottomPanelAtom,
+} from "@/globals/layout";
+import {
+  variableSliderStatesAtom,
+  type VariableSliderState,
+} from "@/globals/slider";
 import type { Simulator, Variable } from "@/features/simulation/Simulator";
 import type { VariableSettings } from "@/globals/settings";
 import type { ModelStatus } from "@/globals/model";
@@ -54,6 +62,11 @@ export interface ApplicationStateSnapshot {
     max: number;
     numberOfValues: number;
     useLogarithmicDistribution: boolean;
+  };
+  sliders: {
+    /** Slider values only affect simulations while the panel is open. */
+    panelOpen: boolean;
+    active: Record<string, VariableSliderState>;
   };
   plot: {
     horizontalAxis: string;
@@ -265,6 +278,10 @@ export const getApplicationStateSnapshot = (
     },
     timeCourse,
     parameterScan,
+    sliders: {
+      panelOpen: context.get(currentBottomPanelAtom) === "Sliders",
+      active: { ...(context.get(variableSliderStatesAtom) ?? {}) },
+    },
     plot: {
       horizontalAxis,
       validIndependentVariables,
@@ -328,6 +345,18 @@ export const formatCurrentApplicationState = (
     lines.push(
       `Parameter Scan: mode=${snapshot.parameterScan.mode}, varyingParameter=None`,
     );
+  }
+
+  // Sliders
+  const sliderEntries = Object.entries(snapshot.sliders.active);
+  if (sliderEntries.length > 0) {
+    lines.push(
+      `Sliders (${snapshot.sliders.panelOpen ? "panel open, applied to simulations" : "panel closed, NOT applied"}): ${sliderEntries
+        .map(([k, v]) => `${k}=${v.value} [${v.min}..${v.max}]`)
+        .join(", ")}`,
+    );
+  } else {
+    lines.push("Sliders: none active (model values are used).");
   }
 
   // Plot Species & Axes

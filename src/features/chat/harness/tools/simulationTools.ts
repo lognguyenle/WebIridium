@@ -52,23 +52,16 @@ import {
   formatCurrentApplicationState,
 } from "../context/stateSnapshot";
 import { type ToolContext } from "../types";
+import {
+  type ToolArgs,
+  toFiniteNumber,
+  noActiveProjectResult,
+  validateHasProject,
+} from "./shared";
+import { readSimulationResultsTool } from "./resultTools";
+import { setSlidersTool } from "./sliderTools";
 
-type ToolArgs = Record<string, any>;
-
-/**
- * Reads a numeric argument. Accepts numbers and numeric strings (models
- * sometimes send "50"), so the review dialog and execution agree.
- */
-const toFiniteNumber = (value: unknown): number | undefined => {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : undefined;
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : undefined;
-  }
-  return undefined;
-};
+export { readSimulationResultsTool, setSlidersTool };
 
 /** Time course values as they will be applied, given the current settings. */
 const resolveTimeCourseArgs = (
@@ -99,19 +92,6 @@ const resolveScanMode = (
       : current?.mode === "steadyState"
         ? "steadyState"
         : "timeCourse";
-
-const noActiveProjectResult = (): ToolExecutionResult => ({
-  success: false,
-  message:
-    "No simulation project is currently open. Please open or create a project first.",
-  error: "NO_ACTIVE_PROJECT",
-});
-
-const validateHasProject = (
-  _args: ToolArgs,
-  { get }: ToolContext,
-): ToolExecutionResult | null =>
-  get(hasActiveProjectAtom) ? null : noActiveProjectResult();
 
 const validateTimeCourse = (
   args: ToolArgs,
@@ -408,10 +388,10 @@ const validateUpdateModel = (
 export const configureTimeCourseTool: AgentTool = {
   name: "configure_time_course",
   description:
-    "Sets simulation time parameters (start time, end time, and output point density), executes the time-course simulation, and opens the Results plot view.",
+    "Sets the time-course settings (start time, end time, and number of output points). It does NOT run a simulation: call run_simulation afterwards (in the same reply) to see results. Always requires user commitment before applying.",
   mutatesState: true,
   describeAction: (args) =>
-    `Change time course to ${args.startTime ?? 0}s-${args.endTime}s (${args.numberOfPoints ?? 100} points) and simulate`,
+    `Change time course to ${args.startTime ?? 0}s-${args.endTime}s (${args.numberOfPoints ?? 100} points)`,
   describeChanges: (args, { get }): ChangeReviewDetails => {
     const current = get(timeCourseParametersAtom);
     const currentStart = current?.startTime ?? 0;
@@ -464,12 +444,11 @@ export const configureTimeCourseTool: AgentTool = {
     }
 
     return {
-      summary: `Change time course to ${newStart}s-${newEnd}s (${newPoints} points) and simulate`,
+      summary: `Change time course to ${newStart}s-${newEnd}s (${newPoints} points)`,
       changes,
       consequences: [
         "Updates time-course duration and resolution in settings.",
-        "Executes ODE time-course simulation.",
-        "Opens Results plot view to visualize updated trajectory.",
+        "Does not run a simulation; the plot keeps the previous results until the next run.",
       ],
     };
   },
@@ -483,7 +462,7 @@ export const configureTimeCourseTool: AgentTool = {
       },
     };
   },
-  revert: async (revertData, { set, get }) => {
+  revert: (revertData, { set, get }) => {
     if (!get(hasActiveProjectAtom)) {
       return { success: false, message: "No active project." };
     }
@@ -492,11 +471,9 @@ export const configureTimeCourseTool: AgentTool = {
       | undefined;
     if (prev) {
       set(timeCourseParametersAtom, prev);
-      await set(simulateTimeCourseAtom, { resetInitialConditions: true });
-      set(currentRightPanelAtom, "Results");
       return {
         success: true,
-        message: `Reverted time course to ${prev.startTime}s-${prev.endTime}s (${prev.numberOfPoints} points) and re-simulated.`,
+        message: `Reverted time course to ${prev.startTime}s-${prev.endTime}s (${prev.numberOfPoints} points).`,
       };
     }
     return { success: false, message: "Missing revert data for time course." };
@@ -527,7 +504,7 @@ export const configureTimeCourseTool: AgentTool = {
     required: ["endTime"],
   },
   validate: validateTimeCourse,
-  execute: async (args, context): Promise<ToolExecutionResult> => {
+  execute: (args, context): ToolExecutionResult => {
     const invalid = validateTimeCourse(args, context);
     if (invalid) return invalid;
     const { get, set } = context;
@@ -543,49 +520,25 @@ export const configureTimeCourseTool: AgentTool = {
       numberOfPoints,
     });
 
-    // Automatically trigger the simulation with updated parameters
-    try {
-      const simResult = await set(simulateTimeCourseAtom, {
-        resetInitialConditions: true,
-      });
-      if (simResult && simResult.type === "failure") {
-        return {
-          success: false,
-          message: `Simulation failed: ${simResult.message}`,
-          error: "SIMULATION_FAILED",
-        };
-      }
-
-      // Ensure the Results plot panel is open
-      set(currentRightPanelAtom, "Results");
-
-      if (args.openSimulationPanel) {
-        set(currentLeftPanelAtom, "Time Course");
-      }
-
-      return {
-        success: true,
-        message: `Configured time course (${startTime}s to ${endTime}s, ${numberOfPoints} points), executed simulation, and opened Results plot view.`,
-        data: { startTime, endTime, numberOfPoints },
-      };
-    } catch (err: unknown) {
-      return {
-        success: false,
-        message: `Simulation run encountered an error: ${err instanceof Error ? err.message : String(err)}`,
-        error: "SIMULATION_EXECUTION_ERROR",
-        data: { startTime, endTime, numberOfPoints },
-      };
+    if (args.openSimulationPanel) {
+      set(currentLeftPanelAtom, "Time Course");
     }
+
+    return {
+      success: true,
+      message: `Time course set to ${startTime}s to ${endTime}s (${numberOfPoints} points). No simulation was run; call run_simulation to see results with these settings.`,
+      data: { startTime, endTime, numberOfPoints },
+    };
   },
 };
 
 export const configureParameterScanTool: AgentTool = {
   name: "configure_parameter_scan",
   description:
-    "Configures a 1D parameter scan over a given rate constant or parameter (linear or log scale), runs the scan, and opens the Results plot view.",
+    "Configures a 1D parameter scan over a given rate constant or parameter (linear or log scale). It does NOT run the scan: call run_simulation with mode 'parameterScan' afterwards (in the same reply) to see results. Always requires user commitment before applying.",
   mutatesState: true,
   describeAction: (args) =>
-    `Configure parameter scan on '${args.varyingParameter}' from ${args.min} to ${args.max} and run scan`,
+    `Configure parameter scan on '${args.varyingParameter}' from ${args.min} to ${args.max}`,
   describeChanges: (args, { get }): ChangeReviewDetails => {
     const current = get(parameterScanOptionsAtom);
     const currentParam = current?.varyingParameter || "None";
@@ -607,7 +560,7 @@ export const configureParameterScanTool: AgentTool = {
     const newMode = resolveScanMode(args, current);
 
     return {
-      summary: `Configure parameter scan on '${newParam}' from ${newMin} to ${newMax} and run scan`,
+      summary: `Configure parameter scan on '${newParam}' from ${newMin} to ${newMax}`,
       changes: [
         {
           field: "Varying Parameter",
@@ -636,9 +589,8 @@ export const configureParameterScanTool: AgentTool = {
         },
       ],
       consequences: [
-        "Sets active parameter scan options in settings.",
-        `Executes ${newValues}-run parameter scan across ${newDist.toLowerCase()} intervals.`,
-        "Opens Results plot view to render multi-curve scan canvas.",
+        `Sets a ${newValues}-value parameter scan across ${newDist.toLowerCase()} intervals in settings.`,
+        "Does not run the scan; the plot keeps the previous results until the next run.",
       ],
     };
   },
@@ -648,7 +600,7 @@ export const configureParameterScanTool: AgentTool = {
       previousSettings: { ...current },
     };
   },
-  revert: async (revertData, { set, get }) => {
+  revert: (revertData, { set, get }) => {
     if (!get(hasActiveProjectAtom)) {
       return { success: false, message: "No active project." };
     }
@@ -657,11 +609,9 @@ export const configureParameterScanTool: AgentTool = {
       | undefined;
     if (prev) {
       set(parameterScanOptionsAtom, prev);
-      await set(runParameterScanAtom);
-      set(currentRightPanelAtom, "Results");
       return {
         success: true,
-        message: `Reverted parameter scan settings on '${prev.varyingParameter || "parameter"}' and re-simulated.`,
+        message: `Reverted parameter scan settings on '${prev.varyingParameter || "parameter"}'.`,
       };
     }
     return {
@@ -709,7 +659,7 @@ export const configureParameterScanTool: AgentTool = {
     required: ["varyingParameter", "min", "max"],
   },
   validate: validateParameterScan,
-  execute: async (args, context): Promise<ToolExecutionResult> => {
+  execute: (args, context): ToolExecutionResult => {
     const invalid = validateParameterScan(args, context);
     if (invalid) return invalid;
     const { get, set } = context;
@@ -736,37 +686,17 @@ export const configureParameterScanTool: AgentTool = {
 
     set(parameterScanOptionsAtom, updatedOptions);
 
-    try {
-      const scanResult = await set(runParameterScanAtom);
-      if (scanResult && scanResult.type === "failure") {
-        return {
-          success: false,
-          message: `Parameter scan failed: ${scanResult.message}`,
-          error: "PARAMETER_SCAN_FAILED",
-        };
-      }
-
-      // Ensure the Results plot panel is open
-      set(currentRightPanelAtom, "Results");
-
-      if (args.openSimulationPanel) {
-        set(currentLeftPanelAtom, "Parameter Scan");
-      }
-
-      return {
-        success: true,
-        message: `Set up parameter scan on '${args.varyingParameter}' from ${min} to ${max} (${
-          useLogarithmicDistribution ? "log" : "linear"
-        } scale), executed scan, and opened Results plot view.`,
-        data: updatedOptions,
-      };
-    } catch (err: unknown) {
-      return {
-        success: false,
-        message: `Parameter scan execution failed: ${err instanceof Error ? err.message : String(err)}`,
-        error: "PARAMETER_SCAN_ERROR",
-      };
+    if (args.openSimulationPanel) {
+      set(currentLeftPanelAtom, "Parameter Scan");
     }
+
+    return {
+      success: true,
+      message: `Parameter scan set on '${paramName}' from ${min} to ${max} (${
+        useLogarithmicDistribution ? "log" : "linear"
+      } scale). The scan was not run; call run_simulation with mode 'parameterScan' to see results.`,
+      data: updatedOptions,
+    };
   },
 };
 
@@ -952,7 +882,7 @@ export const curatePlotDisplayTool: AgentTool = {
     const outcome = resolvePlotTargets(args, context);
     return "error" in outcome ? outcome.error : null;
   },
-  execute: async (args, context): Promise<ToolExecutionResult> => {
+  execute: (args, context): ToolExecutionResult => {
     // 1-2. Validate axis and species upfront BEFORE modifying any state
     const outcome = resolvePlotTargets(args, context);
     if ("error" in outcome) return outcome.error;
@@ -1023,16 +953,6 @@ export const curatePlotDisplayTool: AgentTool = {
       set(independentVariableAtom, targetAxis);
     }
 
-    // If no simulation has been run yet, run one so that the plot curves are rendered
-    const hasSimResult = Boolean(get(simulationResultAtom));
-    if (!hasSimResult) {
-      try {
-        await set(simulateTimeCourseAtom, { resetInitialConditions: false });
-      } catch {
-        // Non-fatal if simulation fails; plot settings are still applied
-      }
-    }
-
     // Ensure the Results plot is visible so the user sees the curated plot
     set(currentRightPanelAtom, "Results");
 
@@ -1052,7 +972,7 @@ export const curatePlotDisplayTool: AgentTool = {
 export const runSimulationTool: AgentTool = {
   name: "run_simulation",
   description:
-    "Triggers an immediate simulation using the currently selected solver and parameters, and opens the Results plot view.",
+    "Runs a simulation with the current settings and solver, and opens the Results plot view. This is the only tool that runs simulations: call it after configure_time_course (mode 'timeCourse'), configure_parameter_scan (mode 'parameterScan'), or set_sliders, and for steady state (mode 'steadyState'). Always requires user commitment before applying; if the user declines, tell them the simulation was not run.",
   mutatesState: true,
   describeAction: (args) => `Run ${args.mode || "timeCourse"} simulation`,
   describeChanges: (args, { get }): ChangeReviewDetails => {
@@ -1537,4 +1457,6 @@ export const simulationTools: AgentTool[] = [
   updateAntimonyModelTool,
   saveProjectTool,
   getApplicationStateTool,
+  readSimulationResultsTool,
+  setSlidersTool,
 ];

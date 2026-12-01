@@ -130,7 +130,7 @@ describe("Simulation Tools", () => {
   });
 
   describe("configureTimeCourseTool", () => {
-    it("updates time course parameters, runs simulation, and opens Results plot", async () => {
+    it("updates time course parameters without running a simulation", async () => {
       const result = await configureTimeCourseTool.execute(
         { startTime: 5, endTime: 50, numberOfPoints: 500 },
         context,
@@ -141,7 +141,9 @@ describe("Simulation Tools", () => {
       expect(updated.startTime).toBe(5);
       expect(updated.endTime).toBe(50);
       expect(updated.numberOfPoints).toBe(500);
-      expect(store.get(currentRightPanelAtom)).toBe("Results");
+      expect(mockSimulateTimeCourse).not.toHaveBeenCalled();
+      expect(store.get(currentRightPanelAtom)).not.toBe("Results");
+      expect(result.message).toContain("call run_simulation");
     });
 
     it("rejects invalid time boundaries (endTime <= startTime)", async () => {
@@ -1005,7 +1007,7 @@ describe("Simulation Tools", () => {
       );
       expect(revertResult.success).toBe(true);
       expect(store.get(timeCourseParametersAtom).endTime).toBe(10);
-      expect(simCalled).toBe(true);
+      expect(simCalled).toBe(false);
     });
 
     it("captures revertData and restores independent axis even when previously null", async () => {
@@ -1153,7 +1155,7 @@ describe("Simulation Tools", () => {
   });
 
   describe("configureParameterScanTool parameter validation", () => {
-    it("should configure parameter scan and run simulation for a valid settable parameter", async () => {
+    it("should configure parameter scan without running it for a valid settable parameter", async () => {
       mockVariables = [
         { name: "k1", category: "Parameters", type: "settable" },
         { name: "S1", category: "Floating Species", type: "normal" },
@@ -1171,15 +1173,16 @@ describe("Simulation Tools", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.message).toContain("parameter scan on 'k1'");
+      expect(result.message).toContain("Parameter scan set on 'k1'");
+      expect(result.message).toContain("mode 'parameterScan'");
       const opts = store.get(parameterScanOptionsAtom);
       expect(opts.varyingParameter).toBe("k1");
       expect(opts.min).toBe(0.1);
       expect(opts.max).toBe(5);
       expect(opts.numberOfValues).toBe(15);
       expect(opts.useLogarithmicDistribution).toBe(true);
-      expect(mockRunParameterScan).toHaveBeenCalled();
-      expect(store.get(currentRightPanelAtom)).toBe("Results");
+      expect(mockRunParameterScan).not.toHaveBeenCalled();
+      expect(store.get(currentRightPanelAtom)).not.toBe("Results");
     });
 
     it("should reject configureParameterScanTool when varyingParameter does not exist in model without mutating settings", async () => {
