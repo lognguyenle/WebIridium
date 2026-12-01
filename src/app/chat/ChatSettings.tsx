@@ -17,6 +17,7 @@ import IconButton from "@/components/IconButton";
 import styles from "../ChatPanel.module.css";
 import ApiKeyEntryField from "./ApiKeyEntryField";
 import TokenLimitField from "./TokenLimitField";
+import ClaudeCodeBridgeSettings from "./ClaudeCodeBridgeSettings";
 import { verifyApiKey } from "./keyVerification";
 import { PROVIDER_META, type ApiKeys } from "./providerMeta";
 
@@ -205,6 +206,8 @@ export const ChatSettings = ({
           simulation state
         </label>
       </div>
+
+      <ClaudeCodeBridgeSettings />
 
       <div className={styles.settingsSection}>
         <div className={styles.settingsLabel}>Diagnostics & Debugging</div>

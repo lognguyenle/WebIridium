@@ -45,6 +45,8 @@ import GraphSettingsPanel from "./graphSettings/GraphSettingsPanel";
 import ChatPanel from "./ChatPanel";
 import StartPanel from "./start/StartPanel";
 import useAutoSave from "./useAutoSave";
+import useClaudeCodeBridge from "./chat/useClaudeCodeBridge";
+import ClaudeCodeBridgeConfirmation from "./chat/ClaudeCodeBridgeConfirmation";
 
 const getDefaultResultsPanelWidth = () => {
   if (window.matchMedia && window.matchMedia("(min-width: 2000px)").matches) {
@@ -161,6 +163,7 @@ const AppContent = () => {
       </div>
 
       <AppStatusBar />
+      <ClaudeCodeBridgeConfirmation />
     </div>
   );
 };
@@ -169,6 +172,7 @@ const AppWithHooks = () => {
   useDbChangeIdCrossTabSync();
   useAutomaticTheme();
   useAutoSave();
+  useClaudeCodeBridge();
 
   return (
     <DatabaseInitializer>
