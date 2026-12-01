@@ -958,4 +958,67 @@ describe("ChatPanel", () => {
     await userEvent.click(closeBtn);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+  it("stores imported conversations without revert data or project ids", async () => {
+    await renderWithinWorkspace(<ChatPanel visible={true} />);
+
+    const imported = {
+      id: "imported-1",
+      title: "Imported With Revert Data",
+      unixTimestampMs: Date.now() - 1000,
+      messages: [
+        { id: "1", role: "user", text: "Set end time to 50" },
+        {
+          id: "2",
+          role: "llm",
+          text: "Done.",
+          committedActions: [
+            {
+              id: "action-1",
+              toolName: "configure_time_course",
+              arguments: { endTime: 50 },
+              description: "Configure time course simulation to 50s",
+              status: "committed",
+              timestamp: Date.now(),
+              revertData: {
+                previousSettings: {
+                  startTime: 0,
+                  endTime: 10,
+                  numberOfPoints: 100,
+                },
+              },
+              // matches the project stubbed by renderWithinWorkspace
+              projectId: "stub",
+            },
+          ],
+        },
+      ],
+    };
+    const file = new File([JSON.stringify(imported)], "conversation.json", {
+      type: "application/json",
+    });
+
+    await userEvent.upload(
+      screen.getByLabelText("Import conversation file"),
+      file,
+    );
+
+    await waitFor(() => {
+      const saved = JSON.parse(
+        localStorage.getItem("chat_history") || "[]",
+      ) as Array<{ title?: string }>;
+      expect(saved.some((c) => c.title === imported.title)).toBe(true);
+    });
+
+    const saved = JSON.parse(
+      localStorage.getItem("chat_history") || "[]",
+    ) as Array<{
+      title?: string;
+      messages?: Array<{ committedActions?: Array<Record<string, unknown>> }>;
+    }>;
+    const action = saved.find((c) => c.title === imported.title)?.messages?.[1]
+      ?.committedActions?.[0];
+    expect(action?.toolName).toBe("configure_time_course");
+    expect(action).not.toHaveProperty("revertData");
+    expect(action).not.toHaveProperty("projectId");
+  });
 });

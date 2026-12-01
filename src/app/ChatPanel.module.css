@@ -103,6 +103,51 @@
   font-size: var(--font-size-small);
 }
 
+.bridge-guide {
+  color: var(--color-layer1-fg);
+  font-size: var(--font-size-small);
+}
+
+.bridge-guide summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.bridge-guide ol {
+  margin: 6px 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bridge-guide p {
+  margin: 0;
+}
+
+.bridge-guide a {
+  color: var(--color-accent);
+}
+
+.bridge-command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.bridge-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 4px 6px;
+  border-radius: var(--border-radius);
+  background: var(--color-layer2-bg);
+  font-family: monospace;
+  user-select: all;
+}
+
 .messages {
   display: flex;
   flex-direction: column;
@@ -183,13 +228,18 @@
   overflow: auto;
 }
 
-.message-bubble table {
-  border-collapse: collapse;
-  width: 100%;
+.table-scroll {
   margin: 8px 0;
+  max-height: 360px;
+  overflow: auto;
   border: 1px solid var(--color-layer2-border);
   border-radius: 6px;
-  overflow: hidden;
+  scrollbar-width: thin;
+}
+
+.message-bubble table {
+  border-collapse: collapse;
+  min-width: 100%;
 }
 
 .message-bubble th,
@@ -197,6 +247,24 @@
   padding: 6px 10px;
   text-align: left;
   border-bottom: 1px solid var(--color-layer2-border);
+}
+
+.message-bubble tr:last-child td {
+  border-bottom: none;
+}
+
+.message-bubble th {
+  position: sticky;
+  top: 0;
+  background: var(--color-layer2-bg);
+  white-space: nowrap;
+}
+
+.message-bubble th[data-numeric],
+.message-bubble td[data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .message-bubble :global(.katex-display) {
@@ -681,6 +749,10 @@
 .settings-error {
   color: var(--color-error);
   font-size: 0.9em;
+}
+
+.streaming-text {
+  margin-bottom: var(--spacing-2);
 }
 
 .settings-field {

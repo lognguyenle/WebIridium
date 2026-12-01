@@ -39,6 +39,7 @@ import SettingsIcon from "@/assets/icons/SettingsIcon.svg?react";
 import PlusIcon from "@/assets/icons/PlusIcon.svg?react";
 import CheckIcon from "@/assets/icons/CheckIcon.svg?react";
 import SendIcon from "@/assets/icons/SendIcon.svg?react";
+import StopIcon from "@/assets/icons/StopIcon.svg?react";
 import DownloadIcon from "@/assets/icons/DownloadIcon.svg?react";
 import UploadIcon from "@/assets/icons/UploadIcon.svg?react";
 import PencilIcon from "@/assets/icons/PencilIcon.svg?react";
@@ -58,6 +59,8 @@ import {
   ConfirmationCard,
   CodeBlock,
   MathEquation,
+  MarkdownTable,
+  rehypeNumericColumns,
   MessageToolbar,
   MessageInfoModal,
   useChatScroll,
@@ -179,6 +182,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     handleRevertAction,
     handleReapplyAction,
     sendMessage,
+    stopReply,
   } = useChatEngine({
     model,
     provider,
@@ -298,8 +302,11 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
       file,
       (conv, convMessages) => {
         setActiveConversation(null);
+        // Save the sanitized messages, not the raw file: the file's revert
+        // data and project ids must never reach the stored history, where
+        // reopening the conversation would make them actionable again.
         upsertActiveConversation({
-          messages: conv.messages,
+          messages: convMessages,
           title: conv.title,
         });
         setMessages(convMessages);
@@ -310,6 +317,42 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     );
     e.target.value = "";
   };
+
+  const renderMarkdown = (text: string) => (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[
+        [
+          rehypeSanitize,
+          {
+            ...defaultSchema,
+            attributes: {
+              ...defaultSchema.attributes,
+              div: [
+                ...(defaultSchema.attributes?.div || []),
+                ["className", "math", "math-display"],
+              ],
+              span: [
+                ...(defaultSchema.attributes?.span || []),
+                ["className", "math", "math-inline"],
+              ],
+              code: [...(defaultSchema.attributes?.code || []), "className"],
+            },
+          },
+        ],
+        rehypeNumericColumns,
+        [rehypeKatex, { output: "mathml" }],
+      ]}
+      components={{
+        code: CodeBlock,
+        table: MarkdownTable,
+        // @ts-expect-error: math is not in Components type
+        math: MathEquation,
+      }}
+    >
+      {text}
+    </ReactMarkdown>
+  );
 
   const handleSendMessage = () => {
     void sendMessage(input, () => {
@@ -372,15 +415,27 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
               }}
               disabled={waitingForReply}
             />
-            <button
-              id="chat-enter-button"
-              className={styles.sendButton}
-              aria-label="Send message"
-              onClick={handleSendMessage}
-              disabled={waitingForReply || isKeyMissing || !input.trim()}
-            >
-              <SendIcon width="1em" height="1em" />
-            </button>
+            {waitingForReply ? (
+              <button
+                id="chat-stop-button"
+                className={styles.sendButton}
+                aria-label="Stop response"
+                title="Stop response"
+                onClick={stopReply}
+              >
+                <StopIcon width="1em" height="1em" />
+              </button>
+            ) : (
+              <button
+                id="chat-enter-button"
+                className={styles.sendButton}
+                aria-label="Send message"
+                onClick={handleSendMessage}
+                disabled={isKeyMissing || !input.trim()}
+              >
+                <SendIcon width="1em" height="1em" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -699,6 +754,14 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
 
                         {m.thinking ? (
                           <div className={styles.thinkingWrapper}>
+                            {m.text && (
+                              <div
+                                className={styles.streamingText}
+                                data-testid="streaming-text"
+                              >
+                                {renderMarkdown(m.text)}
+                              </div>
+                            )}
                             <div className={styles.thinkingContainer}>
                               <PulseLoader size="8px" spacing="6px" />
                               <span className={styles.thinkingStatusText}>
@@ -713,40 +776,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
                             )}
                           </div>
                         ) : m.role === "llm" ? (
-                          <ReactMarkdown
-                            remarkPlugins={[remarkGfm, remarkMath]}
-                            rehypePlugins={[
-                              [
-                                rehypeSanitize,
-                                {
-                                  ...defaultSchema,
-                                  attributes: {
-                                    ...defaultSchema.attributes,
-                                    div: [
-                                      ...(defaultSchema.attributes?.div || []),
-                                      ["className", "math", "math-display"],
-                                    ],
-                                    span: [
-                                      ...(defaultSchema.attributes?.span || []),
-                                      ["className", "math", "math-inline"],
-                                    ],
-                                    code: [
-                                      ...(defaultSchema.attributes?.code || []),
-                                      "className",
-                                    ],
-                                  },
-                                },
-                              ],
-                              [rehypeKatex, { output: "mathml" }],
-                            ]}
-                            components={{
-                              code: CodeBlock,
-                              // @ts-expect-error: math is not in Components type
-                              math: MathEquation,
-                            }}
-                          >
-                            {m.text}
-                          </ReactMarkdown>
+                          renderMarkdown(m.text)
                         ) : (
                           <div className={styles.plainText}>{m.text}</div>
                         )}

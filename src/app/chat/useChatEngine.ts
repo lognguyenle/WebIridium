@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { getVerboseError } from "@/features/chat/errorUtils";
 import {
   executeHarnessTurn,
@@ -60,6 +60,10 @@ export const isActionInProject = (
   Boolean(currentProjectId) &&
   action.projectId === currentProjectId;
 
+const STREAM_FLUSH_MS = 50;
+
+export const STOPPED_NOTE = "_Stopped by user._";
+
 export interface UseChatEngineOptions {
   model: string;
   /** Provider of the selected model. */
@@ -84,6 +88,14 @@ export const useChatEngine = ({
 }: UseChatEngineOptions) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [waitingForReply, setWaitingForReply] = useState(false);
+  // Aborts the running turn (Stop button)
+  const abortRef = useRef<AbortController | null>(null);
+  // Streamed text is applied at most every STREAM_FLUSH_MS, so Markdown and
+  // LaTeX are not re-rendered on every token
+  const streamTextRef = useRef<{
+    text: string;
+    timer: ReturnType<typeof setTimeout> | null;
+  }>({ text: "", timer: null });
   const [pendingConfirmation, setPendingConfirmation] = useState<{
     request: ConfirmationRequest;
     resolve: (approved: boolean) => void;
@@ -203,6 +215,16 @@ export const useChatEngine = ({
     }
   };
 
+  /** Stops the running turn; an open confirmation counts as cancelled. */
+  const stopReply = () => {
+    if (!abortRef.current) return;
+    abortRef.current.abort();
+    if (pendingConfirmation) {
+      pendingConfirmation.resolve(false);
+      setPendingConfirmation(null);
+    }
+  };
+
   const sendMessage = async (inputText: string, onBeforeStart?: () => void) => {
     const trimmed = inputText.trim();
     if (!trimmed) return;
@@ -232,6 +254,24 @@ export const useChatEngine = ({
     if (onBeforeStart) onBeforeStart();
     setWaitingForReply(true);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const stream = streamTextRef.current;
+    const flushStreamText = () => {
+      if (stream.timer) clearTimeout(stream.timer);
+      stream.timer = null;
+      const text = stream.text;
+      setMessages((prev) =>
+        prev.map((m) => (m.id === placeholderId ? { ...m, text } : m)),
+      );
+    };
+    const cancelStreamFlush = () => {
+      if (stream.timer) clearTimeout(stream.timer);
+      stream.timer = null;
+      stream.text = "";
+    };
+
     try {
       const harnessResult = await executeHarnessTurn({
         model,
@@ -249,6 +289,13 @@ export const useChatEngine = ({
           includeModelContext: true,
         },
         maxOutputTokens,
+        signal: controller.signal,
+        onReplyText: (text) => {
+          stream.text = text;
+          if (!stream.timer) {
+            stream.timer = setTimeout(flushStreamText, STREAM_FLUSH_MS);
+          }
+        },
         requireConfirmation: confirmToolActions,
         onConfirmAction: (request) =>
           new Promise<boolean>((resolve) => {
@@ -272,6 +319,11 @@ export const useChatEngine = ({
         },
       });
 
+      cancelStreamFlush();
+      const replyText = harnessResult.stopped
+        ? [harnessResult.reply, STOPPED_NOTE].filter(Boolean).join("\n\n")
+        : harnessResult.reply;
+
       setMessages((prev) => {
         const finalized = prev.map((m) => {
           if (m.id !== placeholderId) return m;
@@ -283,7 +335,7 @@ export const useChatEngine = ({
 
           return {
             ...m,
-            text: harnessResult.reply,
+            text: replyText,
             thinking: false,
             timestamp: harnessResult.timestamp || Date.now(),
             executedTools: harnessResult.executedTools,
@@ -296,6 +348,28 @@ export const useChatEngine = ({
         return finalized;
       });
     } catch (err: unknown) {
+      const streamedSoFar = stream.text;
+      cancelStreamFlush();
+      if (controller.signal.aborted) {
+        // Stopped by the user: not an error, keep what had streamed
+        setMessages((prev) => {
+          const finalized = prev.map((m) =>
+            m.id === placeholderId
+              ? {
+                  ...m,
+                  text: [streamedSoFar, STOPPED_NOTE]
+                    .filter(Boolean)
+                    .join("\n\n"),
+                  thinking: false,
+                  timestamp: Date.now(),
+                }
+              : m,
+          );
+          onSaveConversation(finalized);
+          return finalized;
+        });
+        return;
+      }
       // If the turn failed after some tools already changed the app, keep
       // their action cards so those changes can still be rolled back.
       const partial = err instanceof HarnessTurnError ? err.partial : undefined;
@@ -358,6 +432,7 @@ export const useChatEngine = ({
         return finalized;
       });
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setPendingConfirmation(null);
       setWaitingForReply(false);
     }
@@ -373,6 +448,7 @@ export const useChatEngine = ({
     handleRevertAction,
     handleReapplyAction,
     sendMessage,
+    stopReply,
   };
 };
 
