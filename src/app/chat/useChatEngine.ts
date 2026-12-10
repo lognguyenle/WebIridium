@@ -14,6 +14,7 @@ import { activeProjectFileAtom } from "@/globals/project";
 import type { ProviderId } from "@/globals/chat";
 import type { ApiKeys } from "./providerMeta";
 import type { Message } from "./types";
+import { appendStatusStep } from "./statusSteps";
 
 /**
  * Build action cards from tools that actually ran and succeeded. Cards are
@@ -312,6 +313,7 @@ export const useChatEngine = ({
                 ? {
                     ...m,
                     statusText: progress.message,
+                    statusLog: appendStatusStep(m.statusLog, progress.message),
                   }
                 : m,
             ),

@@ -10,7 +10,7 @@
   background: var(--color-button-bg);
   color: var(--color-button-fg);
   font: inherit;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   cursor: pointer;
 
   &:hover:not(:disabled) {
@@ -64,7 +64,7 @@
 
 .title {
   padding: var(--spacing-1) var(--spacing-2);
-  font-size: var(--font-size-small);
+  font-size: inherit;
   font-weight: bold;
   color: var(--color-layer3-fg-dim);
 }
@@ -116,7 +116,7 @@
 }
 
 .no-key {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   font-weight: normal;
   color: var(--color-layer3-fg-dim);
 }
@@ -126,7 +126,7 @@
   padding: 0 var(--spacing-1);
   border-radius: 999px;
   background: var(--color-layer2-bg);
-  font-size: var(--font-size-small);
+  font-size: inherit;
   font-weight: normal;
   text-align: center;
   color: var(--color-layer3-fg-dim);
@@ -170,7 +170,17 @@
 
 .cost {
   flex: none;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-layer3-fg-dim);
   letter-spacing: 0.02em;
+}
+
+/* Same text size as the rest of the chat (accessibility) */
+.trigger,
+.content {
+  font-size: var(--font-size-medium);
+}
+
+:where(.content) :where(button, input) {
+  font-size: inherit;
 }

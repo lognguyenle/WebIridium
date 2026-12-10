@@ -95,7 +95,7 @@ export const CommittedActionCard = ({
       )}
       {action.arguments && Object.keys(action.arguments).length > 0 && (
         <details className={styles.confirmationDetails}>
-          <summary>View Raw Parameters</summary>
+          <summary className={styles.disclosure}>View Raw Parameters</summary>
           <pre className={styles.toolCodeBlock}>
             {JSON.stringify(action.arguments, null, 2)}
           </pre>

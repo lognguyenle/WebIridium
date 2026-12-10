@@ -2,6 +2,9 @@ import { useState } from "react";
 import CheckIcon from "@/assets/icons/CheckIcon.svg?react";
 import styles from "../ChatPanel.module.css";
 
+/** Shown in the field while a key is saved. */
+const SAVED_KEY_MASK = "••••••••••••••••";
+
 export interface ApiKeyEntryFieldProps {
   label: string;
   apiKey: string | null;
@@ -42,15 +45,32 @@ export const ApiKeyEntryField = ({
   };
 
   return (
-    <div style={style}>
-      <div
-        className={styles.settingsLabel}
-        style={{ marginBottom: "var(--spacing-1)" }}
-      >
-        {label}
+    <div className={styles.settingsField} style={style}>
+      <div className={styles.settingsLabel}>{label}</div>
+      <div className={styles.apiKeyRow}>
+        {/* A saved key is never put back in the field: it only shows
+            placeholder dots until the key is cleared. */}
+        <input
+          type="password"
+          className={styles.apiKeyInput}
+          placeholder={apiKey ? SAVED_KEY_MASK : placeholder}
+          value={apiKey ? "" : input}
+          onChange={(e) => setInput(e.target.value)}
+          aria-label={label}
+          disabled={Boolean(apiKey)}
+        />
+        {!apiKey && (
+          <button
+            className={styles.apiKeyButton}
+            onClick={handleSave}
+            disabled={!input || isVerifying || disabled}
+          >
+            {isVerifying ? "Verifying..." : "Save"}
+          </button>
+        )}
       </div>
-      {apiKey ? (
-        <div className={styles.keyStatus}>
+      {apiKey && (
+        <div className={styles.fieldFooter}>
           <div className={styles.keyActive}>
             <CheckIcon width="1em" height="1em" />
             <span>{label} is set</span>
@@ -63,29 +83,9 @@ export const ApiKeyEntryField = ({
             Clear Key
           </button>
         </div>
-      ) : (
-        <>
-          <div className={styles.apiKeyRow}>
-            <input
-              type="password"
-              className={styles.apiKeyInput}
-              placeholder={placeholder}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              aria-label={label}
-            />
-            <button
-              className={styles.apiKeyButton}
-              onClick={handleSave}
-              disabled={!input || isVerifying || disabled}
-            >
-              {isVerifying ? "Verifying..." : "Save"}
-            </button>
-          </div>
-          {error && (
-            <div className={styles.verificationError}>Error: {error}</div>
-          )}
-        </>
+      )}
+      {!apiKey && error && (
+        <div className={styles.verificationError}>Error: {error}</div>
       )}
     </div>
   );

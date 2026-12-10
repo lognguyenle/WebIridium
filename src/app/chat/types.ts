@@ -12,6 +12,8 @@ export type Message = {
   thinking?: boolean;
   isError?: boolean;
   statusText?: string;
+  /** Every progress update the reply went through, in order. */
+  statusLog?: string[];
   executedTools?: ExecutedToolRecord[];
   committedActions?: CommittedActionRecord[];
   debugInfo?: AgentDebugInfo;

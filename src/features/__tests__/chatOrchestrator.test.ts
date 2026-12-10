@@ -173,6 +173,11 @@ describe("executeHarnessTurn multi-turn action orchestration", () => {
         (p) => p.status === "executing_tool" && p.toolName === "tool_beta",
       ),
     ).toBe(true);
+    expect(
+      progressUpdates
+        .filter((p) => p.status === "executing_tool")
+        .map((p) => p.message),
+    ).toEqual(["Using tool alpha...", "Using tool beta..."]);
   });
 
   it("handles multi-turn tool calling with Anthropic Claude", async () => {

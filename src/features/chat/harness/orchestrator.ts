@@ -45,6 +45,7 @@ import {
 } from "./adapters/geminiAdapter";
 import { getModelProvider } from "@/globals/chat";
 import { activeProjectFileAtom } from "@/globals/project";
+import { toolProgressLabel } from "./tools/toolLabels";
 
 export interface OrchestratorParams {
   model: string;
@@ -617,7 +618,7 @@ export const executeHarnessTurn = async (
 
     params.onProgress?.({
       status: "executing_tool",
-      message: `Executing action ${stepCount}: ${call.name}...`,
+      message: `${toolProgressLabel(call.name)}...`,
       turn: turnCount,
       step: stepCount,
       toolName: call.name,

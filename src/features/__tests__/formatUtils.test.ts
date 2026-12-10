@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 
 import {
   timeToAgoText,
+  timeToRoundedAgoText,
   biomodelsDateToEnglish,
   errorToDisplayString,
 } from "../formatUtils";
@@ -64,5 +65,28 @@ describe("errorToDisplayString", () => {
     expect(errorToDisplayString({ test: true })).toContain("unknown");
     expect(errorToDisplayString(5)).toContain("unknown");
     expect(errorToDisplayString(false)).toContain("unknown");
+  });
+});
+
+describe("timeToRoundedAgoText", () => {
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+
+  it("should say just now under a minute or for negative spans", () => {
+    expect(timeToRoundedAgoText(59_000)).toBe("Just now");
+    expect(timeToRoundedAgoText(-5_000)).toBe("Just now");
+  });
+
+  it("should keep only the largest unit, rounded down", () => {
+    expect(timeToRoundedAgoText(MINUTE)).toBe("1 minute ago");
+    expect(timeToRoundedAgoText(59 * MINUTE + 59_000)).toBe("59 minutes ago");
+    expect(timeToRoundedAgoText(HOUR + 59 * MINUTE)).toBe("1 hour ago");
+    expect(timeToRoundedAgoText(2 * DAY + 5 * HOUR + 3 * MINUTE)).toBe(
+      "2 days ago",
+    );
+    expect(timeToRoundedAgoText(13 * DAY)).toBe("1 week ago");
+    expect(timeToRoundedAgoText(45 * DAY)).toBe("1 month ago");
+    expect(timeToRoundedAgoText(800 * DAY)).toBe("2 years ago");
   });
 });

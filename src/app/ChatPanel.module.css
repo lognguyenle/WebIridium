@@ -100,25 +100,24 @@
 
 .settings-note {
   color: var(--color-layer1-fg);
-  font-size: var(--font-size-small);
+  font-size: inherit;
 }
 
 .bridge-guide {
   color: var(--color-layer1-fg);
-  font-size: var(--font-size-small);
+  font-size: inherit;
 }
 
 .bridge-guide summary {
-  cursor: pointer;
   font-weight: 600;
 }
 
 .bridge-guide ol {
-  margin: 6px 0;
+  margin: var(--spacing-3) 0;
   padding-left: 1.4em;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-3);
 }
 
 .bridge-guide p {
@@ -146,6 +145,12 @@
   background: var(--color-layer2-bg);
   font-family: monospace;
   user-select: all;
+}
+
+/* Long text (the setup prompt) wraps instead of scrolling sideways. */
+.bridge-command-wrap code {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .messages {
@@ -318,7 +323,7 @@
 }
 
 .code-block-title {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-layer2-fg);
   font-weight: bold;
 }
@@ -332,7 +337,7 @@
   border: none;
   background: none;
   cursor: pointer;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   border-radius: var(--border-radius);
   padding: 4px 8px;
 }
@@ -526,7 +531,7 @@
   gap: var(--spacing-2);
   padding: 3px 6px;
   color: var(--color-layer1-fg);
-  font-size: var(--font-size-small);
+  font-size: inherit;
   font-weight: 600;
   cursor: pointer;
   background: transparent;
@@ -575,7 +580,7 @@
   border-radius: var(--border-radius);
   border: var(--border-input);
   padding: var(--spacing-1) var(--spacing-2);
-  font-size: var(--font-size-small);
+  font-size: inherit;
 
   &:focus {
     outline: var(--border-input-focused);
@@ -647,7 +652,7 @@
   border: var(--border-button);
   border-radius: var(--border-radius);
   cursor: pointer;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   padding: var(--spacing-1) var(--spacing-3);
   line-height: 1.4;
   transition: background-color 0.15s ease;
@@ -657,26 +662,41 @@
   background: var(--color-button-bg-hover);
 }
 
+/* Settings spacing: each box has 6px padding (accordion) and 6px between
+   its items; items inside one field (label, input, footer) sit 4px apart. */
 .settings-section {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-2);
+  gap: var(--spacing-3);
+}
+
+/* The accordion marks a collapsed section hidden; display: flex above would
+   otherwise keep showing it as an empty strip under its header. */
+.settings-section[hidden] {
+  display: none;
+}
+
+.settings-section > .api-key-row,
+.settings-field .api-key-row {
+  margin-bottom: 0;
 }
 
 .settings-label {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-layer1-fg);
   font-weight: bold;
 }
 
-.key-status {
+/* Row under a field: status on the left, its action button on the right */
+.field-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--color-layer2-bg);
-  padding: var(--spacing-2);
-  border-radius: var(--border-radius);
-  border: 1px solid var(--color-layer2-border);
+  gap: var(--spacing-2);
+
+  & > button {
+    flex-shrink: 0;
+  }
 }
 
 .key-active {
@@ -684,7 +704,7 @@
   align-items: center;
   gap: var(--spacing-2);
   color: var(--color-success);
-  font-size: var(--font-size-small);
+  font-size: inherit;
 }
 
 .clear-key-button {
@@ -694,7 +714,7 @@
   color: var(--color-button-fg);
   border: 1px solid var(--color-button-border);
   cursor: pointer;
-  font-size: var(--font-size-small);
+  font-size: inherit;
 }
 
 .clear-key-button:hover {
@@ -717,7 +737,6 @@
   font-size: inherit;
   resize: vertical;
   min-height: 6rem;
-  margin-top: var(--spacing-1);
 }
 
 .settings-textarea:focus {
@@ -748,7 +767,7 @@
 
 .settings-error {
   color: var(--color-error);
-  font-size: 0.9em;
+  font-size: inherit;
 }
 
 .streaming-text {
@@ -758,7 +777,7 @@
 .settings-field {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-1);
+  gap: var(--spacing-2);
 }
 
 .settings-label-row {
@@ -815,7 +834,7 @@
   background: transparent;
   color: var(--color-layer1-fg);
   font: inherit;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   cursor: pointer;
 }
 
@@ -854,14 +873,13 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--spacing-2);
-  margin-top: var(--spacing-2);
 }
 
 .primary-button,
 .secondary-button {
   padding: var(--spacing-1) var(--spacing-3);
   border-radius: var(--border-radius);
-  font-size: 0.9em;
+  font-size: inherit;
   cursor: pointer;
   border: 1px solid transparent;
   transition: opacity 0.2s;
@@ -905,7 +923,7 @@
 .verification-error {
   color: var(--color-error);
   margin-top: var(--spacing-2);
-  font-size: 0.9em;
+  font-size: inherit;
 }
 
 .see-more-button-container {
@@ -913,7 +931,7 @@
 }
 
 .see-more-button {
-  font-size: 0.8em;
+  font-size: inherit;
   padding: var(--spacing-1) var(--spacing-2);
 }
 
@@ -937,7 +955,7 @@
   overflow: auto;
   width: 100%;
   flex: 1;
-  font-size: 0.9em;
+  font-size: inherit;
   white-space: pre-wrap;
 }
 
@@ -1000,7 +1018,7 @@
 }
 
 .context-menu-item {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--border-radius);
   cursor: pointer;
@@ -1068,7 +1086,7 @@
 .danger-button {
   padding: var(--spacing-1) var(--spacing-3);
   border-radius: var(--border-radius);
-  font-size: 0.9em;
+  font-size: inherit;
   cursor: pointer;
   border: 1px solid transparent;
   background: var(--color-error);
@@ -1133,7 +1151,7 @@
 .danger-button {
   padding: var(--spacing-1) var(--spacing-3);
   border-radius: var(--border-radius);
-  font-size: 0.9em;
+  font-size: inherit;
   cursor: pointer;
   border: 1px solid transparent;
   background: var(--color-error);
@@ -1150,7 +1168,7 @@
   align-items: center;
   gap: 8px;
   color: var(--color-layer2-fg);
-  font-size: var(--font-size-small);
+  font-size: inherit;
   padding: 4px 2px;
 }
 
@@ -1162,50 +1180,89 @@
   gap: 8px;
 }
 
+/* Shared dropdown summary: text, then an outline chevron on the right that
+   points down when closed and up when open (like the accordion headers). */
+.disclosure {
+  /* Dropdown labels and chevrons always use the accent color */
+  color: var(--color-accent);
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &::after {
+    content: "";
+    flex-shrink: 0;
+    width: 0.4em;
+    height: 0.4em;
+    margin-top: -0.25em;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform var(--timing-fast);
+  }
+}
+
+details[open] > .disclosure::after {
+  margin-top: 0.25em;
+  transform: rotate(225deg);
+}
+
+/* Progress steps of a reply: listed while running, then a collapsed log.
+   Gray, at the same size as the reply text. */
+.statusLog {
+  color: var(--color-layer2-fg-dim);
+}
+
+/* The "N steps taken" label (and its chevron) stays gray like the steps,
+   unlike other dropdown labels, which use the accent color. */
+.statusLog > .disclosure {
+  color: var(--color-layer2-fg-dim);
+}
+
+.statusLogList {
+  margin: var(--spacing-2) 0 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  color: var(--color-layer2-fg-dim);
+}
+
 .thinkingStatusText {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-layer2-fg);
   font-style: italic;
 }
 
+/* Executed actions: one collapsible list with no height limit of its own */
 .toolActionList {
+  margin-bottom: 10px;
+}
+
+.toolActionItems {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 10px;
-  max-height: 320px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent)
-    transparent;
-  padding-right: 4px;
-}
-
-.toolActionList::-webkit-scrollbar {
-  width: 8px;
-}
-
-.toolActionList::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.toolActionList::-webkit-scrollbar-thumb {
-  background: color-mix(in oklch, var(--color-layer2-fg) 45%, transparent);
-  border-radius: 4px;
+  margin-top: 6px;
+  /* Indented under the summary instead of a divider line */
+  padding-left: var(--spacing-5);
 }
 
 .toolActionsSummary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.8em;
+  font-size: inherit;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--color-accent);
-  padding: 2px 0 6px 0;
-  border-bottom: 1px solid var(--color-layer2-border);
-  flex-shrink: 0;
+  padding: 2px 0;
 }
 
 .toolActionCard {
@@ -1213,7 +1270,7 @@
   border: 1px solid var(--color-layer2-border);
   border-radius: 6px;
   padding: 8px 12px;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   flex-shrink: 0;
 }
 
@@ -1237,7 +1294,7 @@
   border: 1px solid var(--color-layer2-border);
   border-radius: 4px;
   padding: 2px 7px;
-  font-size: 0.75em;
+  font-size: inherit;
   font-weight: 700;
   color: var(--color-layer1-fg);
 }
@@ -1247,7 +1304,7 @@
   border: 1px solid var(--color-layer2-border);
   border-radius: 4px;
   padding: 2px 6px;
-  font-size: 0.72em;
+  font-size: inherit;
   color: var(--color-accent);
 }
 
@@ -1264,7 +1321,7 @@
   gap: 2px;
   border-radius: 4px;
   padding: 2px 7px;
-  font-size: 0.75em;
+  font-size: inherit;
   font-weight: 600;
 }
 
@@ -1294,14 +1351,8 @@
 
 .toolDetailsSummary {
   cursor: pointer;
-  font-size: 0.78em;
-  color: var(--color-layer2-fg);
+  font-size: inherit;
   user-select: none;
-  transition: color 0.15s ease;
-}
-
-.toolDetailsSummary:hover {
-  color: var(--color-layer1-fg);
 }
 
 .toolDetailsBody {
@@ -1312,7 +1363,7 @@
 }
 
 .toolSectionLabel {
-  font-size: 0.72em;
+  font-size: inherit;
   text-transform: uppercase;
   font-weight: 600;
   color: var(--color-layer2-fg);
@@ -1325,12 +1376,10 @@
   border: 1px solid var(--color-layer2-border);
   border-radius: 4px;
   padding: 6px 10px;
-  font-size: 0.75em;
+  font-size: inherit;
   font-family: monospace;
   white-space: pre-wrap;
   word-break: break-all;
-  max-height: 140px;
-  overflow-y: auto;
   color: var(--color-layer1-fg);
 }
 
@@ -1350,7 +1399,7 @@
   gap: 8px;
   font-weight: 600;
   color: var(--color-layer1-fg);
-  font-size: var(--font-size-small);
+  font-size: inherit;
   margin-bottom: 8px;
 }
 
@@ -1365,7 +1414,7 @@
   background: var(--color-layer1-bg);
   padding: 2px 7px;
   border-radius: 4px;
-  font-size: 0.85em;
+  font-size: inherit;
   color: var(--color-accent);
 }
 
@@ -1375,7 +1424,7 @@
 
 .confirmationDescription {
   margin: 0 0 8px 0;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-layer1-fg);
   line-height: 1.45;
 }
@@ -1386,7 +1435,7 @@
   border: 1px solid var(--color-layer2-border);
   border-radius: 6px;
   overflow: hidden;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   background: var(--color-layer1-bg);
 }
 
@@ -1397,7 +1446,7 @@
   padding: 6px 10px;
   background: var(--color-layer2-bg);
   font-weight: 600;
-  font-size: 0.85em;
+  font-size: inherit;
   color: var(--color-layer2-fg);
   border-bottom: 1px solid var(--color-layer2-border);
 }
@@ -1423,7 +1472,7 @@
 .changeCurrent {
   color: var(--color-layer2-fg);
   font-family: monospace;
-  font-size: 0.9em;
+  font-size: inherit;
   word-break: break-all;
 }
 
@@ -1436,14 +1485,14 @@
   color: var(--color-accent);
   font-weight: 600;
   font-family: monospace;
-  font-size: 0.9em;
+  font-size: inherit;
   word-break: break-all;
 }
 
 .consequencesContainer {
   margin-top: 8px;
   margin-bottom: 8px;
-  font-size: 0.85em;
+  font-size: inherit;
   color: var(--color-layer1-fg);
 }
 
@@ -1465,7 +1514,7 @@
 }
 
 .confirmationDetails {
-  font-size: 0.8em;
+  font-size: inherit;
   color: var(--color-layer2-fg);
   cursor: pointer;
   margin-top: 6px;
@@ -1484,7 +1533,7 @@
   border: none;
   border-radius: var(--border-radius);
   padding: 6px 14px;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   font-weight: 600;
   cursor: pointer;
   transition: opacity 0.15s ease;
@@ -1500,7 +1549,7 @@
   border: 1px solid var(--color-layer2-border);
   border-radius: var(--border-radius);
   padding: 6px 14px;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -1549,7 +1598,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: var(--font-size-small);
+  font-size: inherit;
 }
 
 .committedActionTitle {
@@ -1562,7 +1611,7 @@
   background: var(--color-layer1-bg);
   padding: 2px 6px;
   border-radius: 4px;
-  font-size: 0.85em;
+  font-size: inherit;
   color: var(--color-accent);
 }
 
@@ -1570,7 +1619,7 @@
   margin-left: auto;
   border-radius: 4px;
   padding: 2px 7px;
-  font-size: 0.75em;
+  font-size: inherit;
   font-weight: 600;
   text-transform: uppercase;
 }
@@ -1595,7 +1644,7 @@
 
 .committedActionDescription {
   margin: 0;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-layer1-fg);
   line-height: 1.45;
 }
@@ -1610,7 +1659,7 @@
 
 .revertButton {
   padding: 4px 10px;
-  font-size: 0.8em;
+  font-size: inherit;
   font-weight: 600;
   border-radius: 4px;
   border: 1px solid #f59e0b;
@@ -1631,7 +1680,7 @@
 
 .reapplyButton {
   padding: 4px 10px;
-  font-size: 0.8em;
+  font-size: inherit;
   font-weight: 600;
   border-radius: 4px;
   border: 1px solid var(--color-accent);
@@ -1650,14 +1699,22 @@
   cursor: not-allowed;
 }
 
+/* Setting text on the left, its checkbox on the right */
 .checkboxLabel {
   display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
   align-items: center;
-  gap: var(--spacing-2);
-  font-size: var(--font-size-small);
+  gap: var(--spacing-4);
+  font-size: inherit;
   color: var(--color-layer1-fg);
   cursor: pointer;
   user-select: none;
+}
+
+.checkboxLabel input {
+  flex-shrink: 0;
+  margin: 0;
 }
 
 /* Debug & Diagnostics styling */
@@ -1671,7 +1728,7 @@
   background: var(--color-layer2-bg);
   border: 1px solid var(--color-layer2-border);
   border-radius: 6px;
-  font-size: var(--font-size-small);
+  font-size: inherit;
   overflow: hidden;
 }
 
@@ -1684,7 +1741,7 @@
   cursor: pointer;
   background: rgba(0, 0, 0, 0.04);
   user-select: none;
-  font-size: 0.8em;
+  font-size: inherit;
   font-weight: 600;
   color: var(--color-layer1-fg);
   transition: background 0.15s ease;
@@ -1705,7 +1762,7 @@
   border: 1px solid var(--color-layer2-border);
   border-radius: 4px;
   padding: 2px 7px;
-  font-size: 0.72em;
+  font-size: inherit;
   font-weight: 600;
   color: var(--color-layer2-fg);
 }
@@ -1730,16 +1787,12 @@
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
-  font-size: 0.76em;
+  font-size: inherit;
   font-weight: 600;
-  color: var(--color-layer1-fg);
+  color: var(--color-accent);
   background: var(--color-layer2-bg);
   cursor: pointer;
   user-select: none;
-}
-
-.debugSubSummary:hover {
-  color: var(--color-accent);
 }
 
 .debugCopyBtn {
@@ -1747,7 +1800,7 @@
   border: 1px solid var(--color-layer2-border);
   border-radius: 3px;
   padding: 2px 8px;
-  font-size: 0.72em;
+  font-size: inherit;
   cursor: pointer;
   color: var(--color-layer2-fg);
   transition: all 0.15s ease;
@@ -1762,7 +1815,7 @@
   margin: 0;
   padding: 8px 10px;
   background: var(--color-layer2-bg);
-  font-size: 0.72em;
+  font-size: inherit;
   font-family: monospace;
   white-space: pre-wrap;
   word-break: break-all;
@@ -1831,7 +1884,7 @@
 }
 
 .turnSummaryText {
-  font-size: 0.75em;
+  font-size: inherit;
   color: var(--color-layer2-fg);
 }
 
@@ -1840,7 +1893,7 @@
 }
 
 .turnSectionLabel {
-  font-size: 0.72em;
+  font-size: inherit;
   font-weight: 700;
   text-transform: uppercase;
   color: var(--color-layer2-fg);
@@ -1848,7 +1901,7 @@
 }
 
 .turnSectionText {
-  font-size: 0.78em;
+  font-size: inherit;
   line-height: 1.4;
   color: var(--color-layer1-fg);
   background: var(--color-layer1-bg);
@@ -1862,7 +1915,7 @@
 }
 
 .toolCallName {
-  font-size: 0.75em;
+  font-size: inherit;
   margin-bottom: 2px;
 }
 
@@ -1873,7 +1926,7 @@
 
 .toolCallId {
   color: var(--color-layer2-fg);
-  font-size: 0.85em;
+  font-size: inherit;
 }
 
 .toolExecItem {
@@ -1886,7 +1939,7 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-1);
-  font-size: 0.75em;
+  font-size: inherit;
   margin-bottom: 2px;
 }
 
@@ -1896,19 +1949,19 @@
 }
 
 .toolExecMessage {
-  font-size: 0.75em;
+  font-size: inherit;
   color: var(--color-layer1-fg);
   margin-bottom: var(--spacing-1);
 }
 
 .toolExecError {
-  font-size: 0.75em;
+  font-size: inherit;
   color: #ef4444;
   margin-top: 2px;
 }
 
 .debugHeaderBadge {
-  font-size: 0.75em;
+  font-size: inherit;
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -1985,7 +2038,7 @@
 }
 
 .newChatSubtitle {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-button-fg-dim);
 }
 
@@ -2004,7 +2057,7 @@
 }
 
 .pastConversationsTitle {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -2012,7 +2065,7 @@
 }
 
 .pastConversationsCount {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-button-fg-dim);
   background-color: var(--color-layer2-bg);
   padding: 1px 7px;
@@ -2079,7 +2132,7 @@
 }
 
 .pastConversationCardTime {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-button-fg-dim);
   white-space: nowrap;
 }
@@ -2109,7 +2162,7 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-button-fg-dim);
   overflow: hidden;
 }
@@ -2141,13 +2194,13 @@
 }
 
 .emptyHistoryTitle {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   font-weight: 600;
   color: var(--color-layer1-fg);
 }
 
 .emptyHistoryHint {
-  font-size: calc(var(--font-size-small) - 1px);
+  font-size: inherit;
   color: var(--color-button-fg-dim);
 }
 
@@ -2172,7 +2225,7 @@
 }
 
 .entryPageBadge {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -2190,7 +2243,7 @@
 }
 
 .entryPageSubtitle {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-button-fg-dim);
   max-width: 420px;
   line-height: 1.5;
@@ -2220,7 +2273,7 @@
 }
 
 .entryPageCardDesc {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-button-fg-dim);
 }
 
@@ -2231,7 +2284,7 @@
 }
 
 .entryPageNote {
-  font-size: calc(var(--font-size-small) - 1px);
+  font-size: inherit;
   color: var(--color-button-fg-dim);
   line-height: 1.4;
   padding-top: var(--spacing-2);
@@ -2259,7 +2312,7 @@
   border: none;
   border-radius: var(--border-radius);
   color: var(--color-button-fg);
-  font-size: var(--font-size-small);
+  font-size: inherit;
   padding: 3px 8px;
   cursor: pointer;
   white-space: nowrap;
@@ -2317,7 +2370,7 @@
 }
 
 .newChatEmptySubtitle {
-  font-size: var(--font-size-small);
+  font-size: inherit;
   color: var(--color-button-fg-dim);
   max-width: 340px;
   line-height: 1.5;
@@ -2355,7 +2408,7 @@
   border: 1px solid transparent;
   border-radius: var(--border-radius);
   color: var(--color-button-fg-dim);
-  font-size: calc(var(--font-size-small) - 1px);
+  font-size: inherit;
   padding: 3px 8px;
   cursor: pointer;
   line-height: 1.3;
@@ -2491,7 +2544,7 @@
 }
 
 .infoMetaLabel {
-  font-size: 0.72em;
+  font-size: inherit;
   font-weight: 600;
   color: var(--color-layer2-fg);
   text-transform: uppercase;
@@ -2499,7 +2552,7 @@
 }
 
 .infoMetaValue {
-  font-size: 0.88em;
+  font-size: inherit;
   font-weight: 600;
   color: var(--color-layer1-fg);
   display: flex;
@@ -2511,7 +2564,7 @@
 .infoSubtext {
   font-weight: 400;
   color: var(--color-layer2-fg);
-  font-size: 0.85em;
+  font-size: inherit;
 }
 
 .tokenUsageSection {
@@ -2522,7 +2575,7 @@
 }
 
 .tokenUsageTitle {
-  font-size: 0.82em;
+  font-size: inherit;
   font-weight: 700;
   color: var(--color-layer1-fg);
   text-transform: uppercase;
@@ -2554,7 +2607,7 @@
 }
 
 .tokenCardLabel {
-  font-size: 0.7em;
+  font-size: inherit;
   font-weight: 600;
   color: var(--color-layer2-fg);
   text-transform: uppercase;
@@ -2562,7 +2615,7 @@
 
 .tokenNotReported {
   padding: 10px 12px;
-  font-size: 0.82em;
+  font-size: inherit;
   color: var(--color-layer2-fg);
   background: var(--color-layer2-bg);
   border: 1px solid var(--color-layer2-border);
@@ -2599,6 +2652,7 @@
 }
 
 .modalDebugChevron {
+  color: var(--color-accent);
   transition: transform 0.15s ease;
 }
 
@@ -2637,7 +2691,7 @@
 
 .emptyDebugState {
   padding: 8px 4px;
-  font-size: 0.82em;
+  font-size: inherit;
   color: var(--color-layer2-fg);
   font-style: italic;
 }
@@ -2657,7 +2711,7 @@
   border: 1px solid var(--color-layer2-border);
   border-radius: 6px;
   padding: 6px 14px;
-  font-size: 0.85em;
+  font-size: inherit;
   font-weight: 600;
   color: var(--color-layer1-fg);
   cursor: pointer;
@@ -2687,4 +2741,18 @@
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+/* Accessibility: all chat text is one size (the 14px body size). Form
+   controls don't inherit font size by default, so they are told to. Only
+   headings larger than body text keep their own size. */
+.panel,
+.infoModalDialog {
+  font-size: var(--font-size-medium);
+}
+
+/* :where() keeps this at zero specificity, so a control's own size rule
+   (like the header icon buttons) still wins. */
+:where(.panel, .infoModalDialog) :where(button, input, select, textarea) {
+  font-size: inherit;
 }

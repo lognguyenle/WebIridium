@@ -41,7 +41,9 @@ export const ToolActionCard = ({
       <div className={styles.toolActionMessage}>{tool.result.message}</div>
       {(hasArguments || hasData) && (
         <details className={styles.toolDetails}>
-          <summary className={styles.toolDetailsSummary}>
+          <summary
+            className={clsx(styles.disclosure, styles.toolDetailsSummary)}
+          >
             View Parameters & Output
           </summary>
           <div className={styles.toolDetailsBody}>
@@ -76,25 +78,27 @@ export const ToolActionList = ({ tools }: ToolActionListProps) => {
   if (tools.length === 0) return null;
 
   const totalRounds = Math.max(...tools.map((t) => t.turn ?? 1));
+  const failed = tools.filter((t) => t.result.success === false).length;
 
+  // Collapsed by default; expanding grows the message instead of opening a
+  // scroll box inside it.
   return (
-    <div className={styles.toolActionList}>
-      {tools.length > 1 && (
-        <div className={styles.toolActionsSummary}>
-          <span>
-            {tools.length} actions executed across {totalRounds}{" "}
-            {totalRounds === 1 ? "round" : "rounds"}
-          </span>
-        </div>
-      )}
-      {tools.map((tool, idx) => (
-        <ToolActionCard
-          key={tool.id || `${tool.name}-${idx}`}
-          tool={tool}
-          fallbackStep={idx + 1}
-        />
-      ))}
-    </div>
+    <details className={styles.toolActionList}>
+      <summary className={clsx(styles.disclosure, styles.toolActionsSummary)}>
+        {tools.length} {tools.length === 1 ? "action" : "actions"} executed
+        {totalRounds > 1 && ` across ${totalRounds} rounds`}
+        {failed > 0 && ` · ${failed} failed`}
+      </summary>
+      <div className={styles.toolActionItems}>
+        {tools.map((tool, idx) => (
+          <ToolActionCard
+            key={tool.id || `${tool.name}-${idx}`}
+            tool={tool}
+            fallbackStep={idx + 1}
+          />
+        ))}
+      </div>
+    </details>
   );
 };
 

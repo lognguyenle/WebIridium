@@ -171,6 +171,7 @@ export interface ChatMessage {
   timestamp?: number;
   isError?: boolean;
   statusText?: string;
+  statusLog?: string[];
   executedTools?: Array<{
     id: string;
     name: string;
@@ -200,13 +201,6 @@ const MAX_CHAT_HISTORY = 100;
 const _chatHistoryAtom = atomWithStorage<ChatConversation[]>(
   "chat_history",
   [],
-);
-
-export const updateAllChatHistoryAtom = atom(
-  null,
-  (_get, set, history: ChatConversation[]) => {
-    set(_chatHistoryAtom, history);
-  },
 );
 
 export const deleteConversationAtom = atom(

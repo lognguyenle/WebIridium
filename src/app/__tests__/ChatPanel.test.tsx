@@ -702,6 +702,39 @@ describe("ChatPanel", () => {
     expect(bodies[0].max_output_tokens).toBe(3000);
   });
 
+  it("keeps the reply's status updates as a collapsed step log", async () => {
+    localStorage.setItem("chat_apiKey", JSON.stringify("sk-test-key"));
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ output_text: "Hello!" }),
+    });
+
+    await renderWithinWorkspace(<ChatPanel visible={true} />);
+    const startBtn = screen.queryByRole("button", {
+      name: /start new conversation/i,
+    });
+    if (startBtn) await userEvent.click(startBtn);
+
+    await userEvent.type(screen.getByLabelText("Message input"), "hi");
+    await userEvent.click(screen.getByLabelText("Send message"));
+    expect(await screen.findByText("Hello!")).toBeInTheDocument();
+
+    // The live status line is gone, but the step it showed is kept
+    const summary = screen.getByText("1 step taken");
+    const step = screen.getByText("Analyzing request...");
+    expect(step).not.toBeVisible();
+    fireEvent.click(summary);
+    expect(step).toBeVisible();
+
+    // ...and saved with the conversation
+    const saved = JSON.parse(
+      localStorage.getItem("chat_history") || "[]",
+    ) as Array<{ messages: Array<{ role: string; statusLog?: string[] }> }>;
+    const reply = saved[0].messages.find((m) => m.role === "llm");
+    expect(reply?.statusLog).toEqual(["Analyzing request..."]);
+  });
+
   it("should hide revert for actions recorded in a different project", async () => {
     localStorage.setItem("chat_apiKey", JSON.stringify("sk-test-key"));
     localStorage.setItem(

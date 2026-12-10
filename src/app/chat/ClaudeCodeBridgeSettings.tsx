@@ -1,4 +1,5 @@
 import { useState } from "react";
+import clsx from "clsx";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   claudeCodeBridgeEnabledAtom,
@@ -14,13 +15,23 @@ import styles from "../ChatPanel.module.css";
 export const BRIDGE_INSTALL_COMMAND =
   "claude mcp add webiridium --scope user -- npx -y webiridium-mcp";
 
+/** Published guide that walks Claude Code through the whole setup. */
+export const BRIDGE_SETUP_GUIDE_URL =
+  "https://sys-bio.github.io/WebIridium/claude-code-setup.md";
+
+/** Message to paste into Claude Code so it does the setup itself. */
+export const BRIDGE_SETUP_PROMPT = `Set up WebIridium for me by following ${BRIDGE_SETUP_GUIDE_URL}`;
+
 const STATUS_TEXT = {
   off: "Not connected",
   connecting: "Connecting...",
   connected: "Connected to Claude Code",
 } as const;
 
-/** Settings section for pairing this tab with the Claude Code connector. */
+/**
+ * Contents of the "Connect to Claude Code" settings section (the heading
+ * comes from the accordion item that wraps it).
+ */
 export const ClaudeCodeBridgeSettings = () => {
   const [enabled, setEnabled] = useAtom(claudeCodeBridgeEnabledAtom);
   const [savedCode, setSavedCode] = useAtom(claudeCodeBridgePairingCodeAtom);
@@ -33,13 +44,18 @@ export const ClaudeCodeBridgeSettings = () => {
   const portValid =
     Number.isInteger(portNumber) && portNumber > 0 && portNumber < 65536;
 
-  const [copied, setCopied] = useState(false);
-  const handleCopy = () => {
+  const [copied, setCopied] = useState<"prompt" | "command" | null>(null);
+  const handleCopy = (which: "prompt" | "command") => {
     navigator.clipboard
-      ?.writeText(BRIDGE_INSTALL_COMMAND)
+      ?.writeText(
+        which === "prompt" ? BRIDGE_SETUP_PROMPT : BRIDGE_INSTALL_COMMAND,
+      )
       .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+        setCopied(which);
+        setTimeout(
+          () => setCopied((current) => (current === which ? null : current)),
+          2000,
+        );
       })
       .catch(() => {
         // Clipboard blocked: the command is still visible to copy by hand
@@ -64,18 +80,25 @@ export const ClaudeCodeBridgeSettings = () => {
       : STATUS_TEXT[status.state];
 
   return (
-    <div className={styles.settingsSection}>
-      <div className={styles.settingsLabel}>Connect to Claude Code</div>
-      <div className={styles.settingsNote}>
-        Lets Claude Code, Anthropic&apos;s coding assistant, work with the
-        project open in this tab: it can read the model and results, change
-        simulation settings, run simulations, edit the model and move sliders.
-        Changes still show the approval dialog here unless &quot;Ask for user
-        confirmation&quot; is off. The connector runs on your computer, and this
-        tab talks to it only on 127.0.0.1.
-      </div>
+    <>
       <details className={styles.bridgeGuide}>
-        <summary>Installation guide</summary>
+        <summary className={styles.disclosure}>Installation guide</summary>
+        <p>
+          The quickest way: paste this into a Claude Code session and it
+          installs the connector for you, then gives you the pairing code.
+        </p>
+        <div className={clsx(styles.bridgeCommand, styles.bridgeCommandWrap)}>
+          <code>{BRIDGE_SETUP_PROMPT}</code>
+          <button
+            type="button"
+            className={styles.apiKeyButton}
+            aria-label={copied === "prompt" ? "Copied" : "Copy setup prompt"}
+            onClick={() => handleCopy("prompt")}
+          >
+            {copied === "prompt" ? "Copied" : "Copy"}
+          </button>
+        </div>
+        <p>Or set it up by hand:</p>
         <ol>
           <li>
             Install{" "}
@@ -99,9 +122,12 @@ export const ClaudeCodeBridgeSettings = () => {
               <button
                 type="button"
                 className={styles.apiKeyButton}
-                onClick={handleCopy}
+                aria-label={
+                  copied === "command" ? "Copied" : "Copy install command"
+                }
+                onClick={() => handleCopy("command")}
               >
-                {copied ? "Copied" : "Copy"}
+                {copied === "command" ? "Copied" : "Copy"}
               </button>
             </div>
           </li>
@@ -140,16 +166,21 @@ export const ClaudeCodeBridgeSettings = () => {
           onChange={(e) => setPort(e.target.value)}
           disabled={locked}
         />
+      </div>
+      <div className={styles.fieldFooter}>
+        <div className={styles.settingsNote} role="status">
+          {statusText}
+        </div>
         {locked ? (
           <button
-            className={styles.apiKeyButton}
+            className={styles.clearKeyButton}
             onClick={() => setEnabled(false)}
           >
             Disconnect
           </button>
         ) : (
           <button
-            className={styles.apiKeyButton}
+            className={styles.clearKeyButton}
             onClick={handleConnect}
             disabled={!code.trim() || !portValid}
           >
@@ -157,10 +188,7 @@ export const ClaudeCodeBridgeSettings = () => {
           </button>
         )}
       </div>
-      <div className={styles.settingsNote} role="status">
-        {statusText}
-      </div>
-    </div>
+    </>
   );
 };
 

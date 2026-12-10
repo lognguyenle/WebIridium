@@ -18,6 +18,8 @@ import styles from "../ChatPanel.module.css";
 import ApiKeyEntryField from "./ApiKeyEntryField";
 import TokenLimitField from "./TokenLimitField";
 import ClaudeCodeBridgeSettings from "./ClaudeCodeBridgeSettings";
+import PropertyAccordion from "@/components/property-accordion/PropertyAccordion";
+import PropertyAccordionItem from "@/components/property-accordion/PropertyAccordionItem";
 import { verifyApiKey } from "./keyVerification";
 import { PROVIDER_META, type ApiKeys } from "./providerMeta";
 
@@ -31,6 +33,15 @@ export interface ChatSettingsProps {
   onClose: () => void;
   waitingForReply: boolean;
 }
+
+/** Accordion sections, all open by default like the simulation panels. */
+const SETTINGS_SECTIONS = [
+  "Providers",
+  "System Prompt",
+  "Agent Safety & Confirmation",
+  "Connect to Claude Code",
+  "Diagnostics & Debugging",
+];
 
 export const ChatSettings = ({
   apiKeys,
@@ -95,132 +106,147 @@ export const ChatSettings = ({
         </IconButton>
       </div>
 
-      <div className={styles.settingsSection}>
-        <div className={styles.settingsLabel} id="chat-providers-label">
-          Providers
-        </div>
-        <div
-          className={styles.providerTabs}
-          role="tablist"
-          aria-labelledby="chat-providers-label"
+      <PropertyAccordion defaultOpen={SETTINGS_SECTIONS}>
+        <PropertyAccordionItem
+          title="Providers"
+          className={styles.settingsSection}
         >
-          {PROVIDERS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="tab"
-              id={`chat-provider-tab-${p.id}`}
-              aria-selected={selectedProvider === p.id}
-              aria-controls="chat-provider-panel"
-              className={clsx(
-                styles.providerTab,
-                selectedProvider === p.id && styles.providerTabActive,
-              )}
-              onClick={() => setSelectedProvider(p.id)}
-            >
-              {p.label}
-              <span
+          <div
+            className={styles.providerTabs}
+            role="tablist"
+            aria-label="Providers"
+          >
+            {PROVIDERS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                id={`chat-provider-tab-${p.id}`}
+                aria-selected={selectedProvider === p.id}
+                aria-controls="chat-provider-panel"
                 className={clsx(
-                  styles.providerKeyDot,
-                  hasKey(p.id) && styles.providerKeyDotActive,
+                  styles.providerTab,
+                  selectedProvider === p.id && styles.providerTabActive,
                 )}
-                aria-label={hasKey(p.id) ? "API key set" : "No API key"}
-              />
-            </button>
-          ))}
-        </div>
-
-        <div
-          id="chat-provider-panel"
-          role="tabpanel"
-          aria-labelledby={`chat-provider-tab-${selectedProvider}`}
-          className={styles.providerPanel}
-        >
-          <ApiKeyEntryField
-            key={`key-${selectedProvider}`}
-            label={meta.keyLabel}
-            apiKey={apiKeys[selectedProvider]}
-            placeholder={meta.keyPlaceholder}
-            disabled={waitingForReply}
-            onSave={async (keyInput) => {
-              await verifyApiKey[selectedProvider](keyInput);
-              setApiKey(selectedProvider, keyInput);
-            }}
-            onClear={() => setApiKey(selectedProvider, null)}
-          />
-          <TokenLimitField
-            key={`tokens-${selectedProvider}`}
-            providerLabel={
-              PROVIDERS.find((p) => p.id === selectedProvider)!.label
-            }
-            value={tokenLimits[selectedProvider].value}
-            defaultValue={meta.defaultMaxOutputTokens}
-            onChange={tokenLimits[selectedProvider].set}
-            disabled={waitingForReply}
-          />
-
-          <div className={styles.settingsNote}>
-            API keys are stored locally and never shared.
+                onClick={() => setSelectedProvider(p.id)}
+              >
+                {p.label}
+                <span
+                  className={clsx(
+                    styles.providerKeyDot,
+                    hasKey(p.id) && styles.providerKeyDotActive,
+                  )}
+                  aria-label={hasKey(p.id) ? "API key set" : "No API key"}
+                />
+              </button>
+            ))}
           </div>
-        </div>
-      </div>
 
-      <div className={styles.settingsSection}>
-        <div className={styles.settingsLabel}>System Prompt</div>
-        <textarea
-          className={styles.settingsTextarea}
-          value={promptInput}
-          onChange={(e) => setPromptInput(e.target.value)}
-          placeholder="Enter system prompt..."
-          rows={4}
-          disabled={waitingForReply}
-        />
-        <div className={styles.settingsActions}>
-          <button
-            className={styles.secondaryButton}
-            onClick={handleResetPrompt}
-            disabled={waitingForReply || promptInput === DEFAULT_SYSTEM_PROMPT}
+          <div
+            id="chat-provider-panel"
+            role="tabpanel"
+            aria-labelledby={`chat-provider-tab-${selectedProvider}`}
+            className={styles.providerPanel}
           >
-            Reset to Default
-          </button>
-          <button
-            className={styles.primaryButton}
-            onClick={handleSavePrompt}
-            disabled={waitingForReply || promptInput === systemPrompt}
-          >
-            Save Prompt
-          </button>
-        </div>
-      </div>
+            <ApiKeyEntryField
+              key={`key-${selectedProvider}`}
+              label={meta.keyLabel}
+              apiKey={apiKeys[selectedProvider]}
+              placeholder={meta.keyPlaceholder}
+              disabled={waitingForReply}
+              onSave={async (keyInput) => {
+                await verifyApiKey[selectedProvider](keyInput);
+                setApiKey(selectedProvider, keyInput);
+              }}
+              onClear={() => setApiKey(selectedProvider, null)}
+            />
+            <TokenLimitField
+              key={`tokens-${selectedProvider}`}
+              providerLabel={
+                PROVIDERS.find((p) => p.id === selectedProvider)!.label
+              }
+              value={tokenLimits[selectedProvider].value}
+              defaultValue={meta.defaultMaxOutputTokens}
+              onChange={tokenLimits[selectedProvider].set}
+              disabled={waitingForReply}
+            />
 
-      <div className={styles.settingsSection}>
-        <div className={styles.settingsLabel}>Agent Safety & Confirmation</div>
-        <label className={styles.checkboxLabel}>
-          <input
-            type="checkbox"
-            checked={confirmToolActions}
-            onChange={(e) => setConfirmToolActions(e.target.checked)}
+            <div className={styles.settingsNote}>
+              API keys are stored locally and never shared.
+            </div>
+          </div>
+        </PropertyAccordionItem>
+
+        <PropertyAccordionItem
+          title="System Prompt"
+          className={styles.settingsSection}
+        >
+          <textarea
+            className={styles.settingsTextarea}
+            value={promptInput}
+            onChange={(e) => setPromptInput(e.target.value)}
+            placeholder="Enter system prompt..."
+            rows={4}
             disabled={waitingForReply}
           />
-          Ask for user confirmation before executing actions that modify
-          simulation state
-        </label>
-      </div>
+          <div className={styles.settingsActions}>
+            <button
+              className={styles.secondaryButton}
+              onClick={handleResetPrompt}
+              disabled={
+                waitingForReply || promptInput === DEFAULT_SYSTEM_PROMPT
+              }
+            >
+              Reset to Default
+            </button>
+            <button
+              className={styles.primaryButton}
+              onClick={handleSavePrompt}
+              disabled={waitingForReply || promptInput === systemPrompt}
+            >
+              Save Prompt
+            </button>
+          </div>
+        </PropertyAccordionItem>
 
-      <ClaudeCodeBridgeSettings />
+        <PropertyAccordionItem
+          title="Agent Safety & Confirmation"
+          className={styles.settingsSection}
+        >
+          <label className={styles.checkboxLabel}>
+            <input
+              type="checkbox"
+              checked={confirmToolActions}
+              onChange={(e) => setConfirmToolActions(e.target.checked)}
+              disabled={waitingForReply}
+            />
+            Ask for user confirmation before executing actions that modify
+            simulation state
+          </label>
+        </PropertyAccordionItem>
 
-      <div className={styles.settingsSection}>
-        <div className={styles.settingsLabel}>Diagnostics & Debugging</div>
-        <label className={styles.checkboxLabel}>
-          <input
-            type="checkbox"
-            checked={showDebugDetails}
-            onChange={(e) => setShowDebugDetails(e.target.checked)}
-            disabled={waitingForReply}
-          />
-          Show debug diagnostics and execution logs in conversation
-        </label>
-      </div>
+        <PropertyAccordionItem
+          title="Connect to Claude Code"
+          className={styles.settingsSection}
+        >
+          <ClaudeCodeBridgeSettings />
+        </PropertyAccordionItem>
+
+        <PropertyAccordionItem
+          title="Diagnostics & Debugging"
+          className={styles.settingsSection}
+        >
+          <label className={styles.checkboxLabel}>
+            <input
+              type="checkbox"
+              checked={showDebugDetails}
+              onChange={(e) => setShowDebugDetails(e.target.checked)}
+              disabled={waitingForReply}
+            />
+            Show debug diagnostics and execution logs in conversation
+          </label>
+        </PropertyAccordionItem>
+      </PropertyAccordion>
     </div>
   );
 };

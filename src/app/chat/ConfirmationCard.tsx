@@ -50,7 +50,7 @@ export const ConfirmationCard = ({
         )}
         {request.arguments && Object.keys(request.arguments).length > 0 && (
           <details className={styles.confirmationDetails}>
-            <summary>View Raw Parameters</summary>
+            <summary className={styles.disclosure}>View Raw Parameters</summary>
             <pre className={styles.toolCodeBlock}>
               {JSON.stringify(request.arguments, null, 2)}
             </pre>

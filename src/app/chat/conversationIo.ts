@@ -1,5 +1,6 @@
 import type { ChatConversation } from "@/globals/chat";
 import type { Message } from "./types";
+import { MAX_STATUS_STEPS } from "./statusSteps";
 
 export const exportConversation = (conversation: ChatConversation) => {
   const json = JSON.stringify(conversation, null, 2);
@@ -39,6 +40,12 @@ export const importConversationFromFile = (
           m.timestamp || (Number(m.id) > 1000000000 ? Number(m.id) : undefined),
         isError: m.isError,
         statusText: m.statusText,
+        // Untrusted file: keep only strings, and only so many
+        statusLog: Array.isArray(m.statusLog)
+          ? m.statusLog
+              .filter((s): s is string => typeof s === "string")
+              .slice(-MAX_STATUS_STEPS)
+          : undefined,
         executedTools: m.executedTools,
         // Imported files are untrusted: keep the action history for display,
         // but drop revert data and project binding so nothing in the file can

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import TrashIcon from "@/assets/icons/TrashIcon.svg?react";
-import { timeToAgoText } from "@/features/formatUtils";
+import { timeToRoundedAgoText } from "@/features/formatUtils";
 import type { ChatConversation } from "@/globals/chat";
 import styles from "../ChatPanel.module.css";
 
@@ -19,7 +19,9 @@ export const PastConversationCard = ({
   disabled,
 }: PastConversationCardProps) => {
   const [timestampMs, setTimestampMs] = useState(() => Date.now());
-  const time = timeToAgoText(timestampMs - conv.unixTimestampMs).toLowerCase();
+  const time = timeToRoundedAgoText(
+    timestampMs - conv.unixTimestampMs,
+  ).toLowerCase();
 
   useEffect(() => {
     const id = setInterval(() => {

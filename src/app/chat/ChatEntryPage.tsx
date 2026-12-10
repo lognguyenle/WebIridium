@@ -67,7 +67,7 @@ export const ChatEntryPage = ({
                 setApiKey(p.id, keyInput);
               }}
               onClear={() => setApiKey(p.id, null)}
-              style={i > 0 ? { marginTop: "var(--spacing-2)" } : undefined}
+              style={i > 0 ? { marginTop: "var(--spacing-5)" } : undefined}
             />
           ))}
         </div>

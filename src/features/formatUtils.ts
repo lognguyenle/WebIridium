@@ -43,6 +43,30 @@ export const timeToAgoText = (ms: number) => {
   }
 };
 
+const ROUNDED_AGO_UNITS: [name: string, ms: number][] = [
+  ["year", 365 * DAYS_MS],
+  ["month", 30 * DAYS_MS],
+  ["week", 7 * DAYS_MS],
+  ["day", DAYS_MS],
+  ["hour", HOURS_MS],
+  ["minute", MINUTES_MS],
+];
+
+/**
+ * Like {@link timeToAgoText}, but keeps only the largest whole unit, rounded
+ * down: "2 days ago" rather than "2 days 5 hours 3 minutes ago".
+ *
+ * @param ms - how many milliseconds ago
+ * @returns string in the format "[N] [unit] ago" or "Just now"
+ */
+export const timeToRoundedAgoText = (ms: number) => {
+  for (const [name, unitMs] of ROUNDED_AGO_UNITS) {
+    const count = Math.floor(ms / unitMs);
+    if (count >= 1) return `${count} ${name}${count === 1 ? "" : "s"} ago`;
+  }
+  return "Just now";
+};
+
 const MONTHS = [
   "Jan",
   "Feb",

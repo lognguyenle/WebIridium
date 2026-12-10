@@ -60,6 +60,7 @@ import {
   CodeBlock,
   MathEquation,
   MarkdownTable,
+  StatusLog,
   rehypeNumericColumns,
   MessageToolbar,
   MessageInfoModal,
@@ -158,6 +159,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
         timestamp: m.timestamp,
         isError: m.isError,
         statusText: m.statusText,
+        statusLog: m.statusLog,
         executedTools: m.executedTools,
         committedActions: m.committedActions,
         debugInfo: m.debugInfo,
@@ -194,11 +196,12 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     onSaveConversation: handleSaveConversation,
   });
 
-  const { messagesRef, handleScroll, resetScroll } = useChatScroll({
-    messages,
-    visible,
-    activeConversationId: activeConversation?.id,
-  });
+  const { messagesRef, handleScroll, resetScroll, openAtBottom } =
+    useChatScroll({
+      messages,
+      visible,
+      activeConversationId: activeConversation?.id,
+    });
 
   useEffect(() => {
     return () => {
@@ -248,6 +251,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
   };
 
   const handleSelectConversation = (conv: ChatConversation) => {
+    openAtBottom();
     setViewMode("chat");
     setMessages(
       conv.messages.map((m) => ({
@@ -258,6 +262,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
           m.timestamp || (Number(m.id) > 1000000000 ? Number(m.id) : undefined),
         isError: m.isError,
         statusText: m.statusText,
+        statusLog: m.statusLog,
         executedTools: m.executedTools,
         committedActions: m.committedActions,
         debugInfo: m.debugInfo,
@@ -736,6 +741,10 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
                           m.isError && styles.errorBubble,
                         )}
                       >
+                        {m.role === "llm" && !m.thinking && m.statusLog && (
+                          <StatusLog steps={m.statusLog} running={false} />
+                        )}
+
                         {m.executedTools && m.executedTools.length > 0 && (
                           <ToolActionList tools={m.executedTools} />
                         )}
@@ -761,6 +770,9 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
                               >
                                 {renderMarkdown(m.text)}
                               </div>
+                            )}
+                            {m.statusLog && (
+                              <StatusLog steps={m.statusLog} running={true} />
                             )}
                             <div className={styles.thinkingContainer}>
                               <PulseLoader size="8px" spacing="6px" />
