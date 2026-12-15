@@ -13,7 +13,7 @@ import styles from "../ChatPanel.module.css";
 
 /** Command that registers the published connector with Claude Code. */
 export const BRIDGE_INSTALL_COMMAND =
-  "claude mcp add webiridium --scope user -- npx -y webiridium-mcp";
+  "claude mcp add webiridium --scope user -e WEBIRIDIUM_BRIDGE_ORIGINS=https://lognguyenle.github.io -- npx -y webiridium-mcp";
 
 /** Published guide that walks Claude Code through the whole setup. */
 export const BRIDGE_SETUP_GUIDE_URL =
