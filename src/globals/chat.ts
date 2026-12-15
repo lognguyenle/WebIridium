@@ -139,8 +139,8 @@ export interface ModelOption {
  */
 export const AVAILABLE_MODELS: ModelOption[] = [
   // OpenAI
-  { id: "gpt-6-astra", name: "GPT-6 Astra ($$$$$)", provider: "openai" },
-  { id: "gpt-6.1-sol", name: "GPT-6.1 Sol ($$$)", provider: "openai" },
+  { id: "gpt-6.3-astra", name: "GPT-6.3 Astra ($$$$$)", provider: "openai" },
+  { id: "gpt-6.2-sol", name: "GPT-6.2 Sol ($$$)", provider: "openai" },
   { id: "gpt-6.1-terra", name: "GPT-6.1 Terra ($$)", provider: "openai" },
   { id: "gpt-6-luna", name: "GPT-6 Luna ($)", provider: "openai" },
 
@@ -168,7 +168,7 @@ export const AVAILABLE_MODELS: ModelOption[] = [
 
   // Google
   { id: "gemini-4-carbon", name: "Gemini 4 Carbon ($$$$)", provider: "google" },
-  { id: "gemini-4-argon", name: "Gemini 4 Argon ($$$$)", provider: "google" },
+  { id: "gemini-4-neon", name: "Gemini 4 Neon ($$$)", provider: "google" },
   {
     id: "gemini-4-hydrogen",
     name: "Gemini 4 Hydrogen ($$)",
