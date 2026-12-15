@@ -7,6 +7,7 @@ import {
   claudeMaxOutputTokensAtom,
   openAiMaxOutputTokensAtom,
   geminiMaxOutputTokensAtom,
+  maxAgentRoundsAtom,
   modelAtom,
   getModelProvider,
   PROVIDERS,
@@ -17,6 +18,7 @@ import IconButton from "@/components/IconButton";
 import styles from "../ChatPanel.module.css";
 import ApiKeyEntryField from "./ApiKeyEntryField";
 import TokenLimitField from "./TokenLimitField";
+import AgentRoundsField from "./AgentRoundsField";
 import ClaudeCodeBridgeSettings from "./ClaudeCodeBridgeSettings";
 import PropertyAccordion from "@/components/property-accordion/PropertyAccordion";
 import PropertyAccordionItem from "@/components/property-accordion/PropertyAccordionItem";
@@ -73,6 +75,8 @@ export const ChatSettings = ({
     openai: { value: openAiMaxOutputTokens, set: setOpenAiMaxOutputTokens },
     google: { value: geminiMaxOutputTokens, set: setGeminiMaxOutputTokens },
   };
+
+  const [maxAgentRounds, setMaxAgentRounds] = useAtom(maxAgentRoundsAtom);
 
   // Open on the provider of the model currently in use
   const model = useAtomValue(modelAtom);
@@ -223,6 +227,11 @@ export const ChatSettings = ({
             Ask for user confirmation before executing actions that modify
             simulation state
           </label>
+          <AgentRoundsField
+            value={maxAgentRounds}
+            onChange={setMaxAgentRounds}
+            disabled={waitingForReply}
+          />
         </PropertyAccordionItem>
 
         <PropertyAccordionItem

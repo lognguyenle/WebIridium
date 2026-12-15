@@ -43,7 +43,7 @@ import {
   type GeminiContent,
   type GeminiToolCall,
 } from "./adapters/geminiAdapter";
-import { getModelProvider } from "@/globals/chat";
+import { DEFAULT_AGENT_ROUNDS, getModelProvider } from "@/globals/chat";
 import { activeProjectFileAtom } from "@/globals/project";
 import { toolProgressLabel } from "./tools/toolLabels";
 
@@ -56,6 +56,10 @@ export interface OrchestratorParams {
   promptOptions?: PromptAssemblyOptions;
   tools?: AgentTool[];
   context?: ToolContext;
+  /**
+   * Most model rounds this reply may take (default DEFAULT_AGENT_ROUNDS).
+   * Infinity = no limit.
+   */
   maxTurns?: number;
   /**
    * Per-response output token limit for each provider; only the one matching
@@ -472,7 +476,7 @@ export const executeHarnessTurn = async (
 
   const executedTools: ExecutedToolRecord[] = [];
   const turnDebugs: AgentTurnDebug[] = [];
-  const maxTurns = params.maxTurns ?? 5;
+  const maxTurns = params.maxTurns ?? DEFAULT_AGENT_ROUNDS;
   let latestTimestamp = Date.now();
   let resolvedModel = params.model;
   let turnCount = 0;

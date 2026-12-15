@@ -37,6 +37,38 @@ export const confirmToolActionsAtom = atomWithStorage<boolean>(
   true,
 );
 
+export const MIN_AGENT_ROUNDS = 1;
+export const MAX_AGENT_ROUNDS = 50;
+export const DEFAULT_AGENT_ROUNDS = 10;
+
+/**
+ * Most model rounds one reply may take. Each round is one model request; the
+ * agent keeps going while the model asks for tools, up to this many rounds.
+ * null = no limit: the agent runs until the model stops calling tools or the
+ * user presses Stop.
+ */
+export const maxAgentRoundsAtom = atomWithStorage<number | null>(
+  "chat_maxAgentRounds",
+  DEFAULT_AGENT_ROUNDS,
+);
+
+/** Parses the rounds setting: a whole number in the allowed range. */
+export const parseAgentRounds = (
+  input: string,
+): { value: number } | { error: string } => {
+  const trimmed = input.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return { error: "Enter a whole number of rounds." };
+  }
+  const value = Number(trimmed);
+  if (value < MIN_AGENT_ROUNDS || value > MAX_AGENT_ROUNDS) {
+    return {
+      error: `Enter a value between ${MIN_AGENT_ROUNDS} and ${MAX_AGENT_ROUNDS}.`,
+    };
+  }
+  return { value };
+};
+
 export const MIN_MAX_OUTPUT_TOKENS = 256;
 export const MAX_MAX_OUTPUT_TOKENS = 128000;
 

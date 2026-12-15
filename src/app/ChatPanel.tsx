@@ -17,6 +17,7 @@ import {
   claudeApiKeyAtom,
   geminiApiKeyAtom,
   geminiMaxOutputTokensAtom,
+  maxAgentRoundsAtom,
   getModelProvider,
   type ProviderId,
   systemPromptAtom,
@@ -33,6 +34,8 @@ import PulseLoader from "../components/PulseLoader";
 import { Tooltip } from "@/components/Tooltip";
 import IconButton from "@/components/IconButton";
 import ModelPicker from "./chat/ModelPicker";
+import ChatInputOptions from "./chat/ChatInputOptions";
+import { summarizeSessionUsage } from "./chat/sessionUsage";
 import { PROVIDER_META, type ApiKeys } from "./chat/providerMeta";
 
 import SettingsIcon from "@/assets/icons/SettingsIcon.svg?react";
@@ -104,6 +107,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
   const claudeMaxOutputTokens = useAtomValue(claudeMaxOutputTokensAtom);
   const openAiMaxOutputTokens = useAtomValue(openAiMaxOutputTokensAtom);
   const geminiMaxOutputTokens = useAtomValue(geminiMaxOutputTokensAtom);
+  const [maxRounds, setMaxRounds] = useAtom(maxAgentRoundsAtom);
   const maxOutputTokens = useMemo(
     () => ({
       anthropic: claudeMaxOutputTokens,
@@ -191,6 +195,7 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     apiKeys,
     systemPrompt,
     maxOutputTokens,
+    maxRounds,
     confirmToolActions,
     toolContext,
     onSaveConversation: handleSaveConversation,
@@ -380,6 +385,11 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
     ta.style.overflow = ta.scrollHeight > maxHeight ? "auto" : "hidden";
   }, [input]);
 
+  const sessionUsage = useMemo(
+    () => summarizeSessionUsage(messages),
+    [messages],
+  );
+
   const renderInputRow = (isCentered = false) => {
     const isKeyMissing = !apiKeys[provider];
     return (
@@ -421,27 +431,38 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
               disabled={waitingForReply}
             />
             {waitingForReply ? (
-              <button
-                id="chat-stop-button"
-                className={styles.sendButton}
-                aria-label="Stop response"
-                title="Stop response"
-                onClick={stopReply}
-              >
-                <StopIcon width="1em" height="1em" />
-              </button>
+              <Tooltip text="Stop Response">
+                <button
+                  id="chat-stop-button"
+                  className={styles.sendButton}
+                  aria-label="Stop response"
+                  onClick={stopReply}
+                >
+                  <StopIcon width="1em" height="1em" />
+                </button>
+              </Tooltip>
             ) : (
-              <button
-                id="chat-enter-button"
-                className={styles.sendButton}
-                aria-label="Send message"
-                onClick={handleSendMessage}
-                disabled={isKeyMissing || !input.trim()}
-              >
-                <SendIcon width="1em" height="1em" />
-              </button>
+              <Tooltip text="Send Message">
+                <button
+                  id="chat-enter-button"
+                  className={styles.sendButton}
+                  aria-label="Send message"
+                  onClick={handleSendMessage}
+                  disabled={isKeyMissing || !input.trim()}
+                >
+                  <SendIcon width="1em" height="1em" />
+                </button>
+              </Tooltip>
             )}
           </div>
+          <ChatInputOptions
+            maxRounds={maxRounds}
+            onMaxRoundsChange={setMaxRounds}
+            confirmToolActions={confirmToolActions}
+            onConfirmToolActionsChange={setConfirmToolActions}
+            usage={sessionUsage}
+            disabled={waitingForReply}
+          />
         </div>
       </div>
     );
@@ -545,7 +566,6 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
                   className={styles.backButton}
                   onClick={handleBackToStartup}
                   aria-label="Back to conversations"
-                  title="Back to conversations"
                 >
                   <ChevronDownIcon
                     width="0.85em"
@@ -559,27 +579,29 @@ const ChatPanel = ({ visible }: ChatPanelProps) => {
                 <div className={styles.conversationTitleDivider} />
 
                 {renameInput === null ? (
-                  <button
-                    type="button"
-                    className={styles.conversationTitleTrigger}
-                    onClick={() => {
-                      if (activeConversation) {
-                        setRenameInput(activeConversation.title ?? "");
-                      }
-                    }}
-                    disabled={!activeConversation}
-                  >
-                    <span className={styles.conversationTitleText}>
-                      {activeConversation?.title || "New Conversation"}
-                    </span>
-                    {activeConversation && (
-                      <PencilIcon
-                        className={styles.conversationTitlePencil}
-                        width="0.85em"
-                        height="0.85em"
-                      />
-                    )}
-                  </button>
+                  <Tooltip text="Rename Conversation">
+                    <button
+                      type="button"
+                      className={styles.conversationTitleTrigger}
+                      onClick={() => {
+                        if (activeConversation) {
+                          setRenameInput(activeConversation.title ?? "");
+                        }
+                      }}
+                      disabled={!activeConversation}
+                    >
+                      <span className={styles.conversationTitleText}>
+                        {activeConversation?.title || "New Conversation"}
+                      </span>
+                      {activeConversation && (
+                        <PencilIcon
+                          className={styles.conversationTitlePencil}
+                          width="0.85em"
+                          height="0.85em"
+                        />
+                      )}
+                    </button>
+                  </Tooltip>
                 ) : (
                   <div className={styles.conversationTitleInputContainer}>
                     <input

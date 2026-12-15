@@ -27,7 +27,6 @@ export const MessageToolbar = ({
         )}
         onClick={onCopy}
         aria-label="Copy message text"
-        title="Copy message"
       >
         {isCopied ? (
           <>
@@ -50,7 +49,6 @@ export const MessageToolbar = ({
         )}
         onClick={onOpenInfo}
         aria-label="More information"
-        title="More information about this response"
         aria-haspopup="dialog"
         aria-expanded={isInfoActive}
       >

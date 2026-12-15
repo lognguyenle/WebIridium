@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import TrashIcon from "@/assets/icons/TrashIcon.svg?react";
+import { Tooltip } from "@/components/Tooltip";
 import { timeToRoundedAgoText } from "@/features/formatUtils";
 import type { ChatConversation } from "@/globals/chat";
 import styles from "../ChatPanel.module.css";
@@ -63,19 +64,20 @@ export const PastConversationCard = ({
         </span>
         <div className={styles.pastConversationCardActions}>
           <span className={styles.pastConversationCardTime}>{time}</span>
-          <button
-            type="button"
-            className={styles.pastConversationCardDelete}
-            title="Delete conversation"
-            aria-label={`Delete conversation ${conv.title || "Untitled Conversation"}`}
-            disabled={disabled}
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete();
-            }}
-          >
-            <TrashIcon width="0.85em" height="0.85em" aria-hidden />
-          </button>
+          <Tooltip text="Delete Conversation">
+            <button
+              type="button"
+              className={styles.pastConversationCardDelete}
+              aria-label={`Delete conversation ${conv.title || "Untitled Conversation"}`}
+              disabled={disabled}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+            >
+              <TrashIcon width="0.85em" height="0.85em" aria-hidden />
+            </button>
+          </Tooltip>
         </div>
       </div>
       <div className={styles.pastConversationCardFooter}>

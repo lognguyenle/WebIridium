@@ -9,6 +9,7 @@ import {
 } from "@/globals/chat";
 import ChevronDownIcon from "@/assets/icons/ChevronDownIcon.svg?react";
 import CheckIcon from "@/assets/icons/CheckIcon.svg?react";
+import { Tooltip } from "@/components/Tooltip";
 import styles from "./ModelPicker.module.css";
 
 /** Splits "GPT-5.5 ($$$)" into a display name and its cost tag. */
@@ -69,27 +70,29 @@ export const ModelPicker = ({
 
   return (
     <Popover.Root open={open} onOpenChange={handleOpenChange}>
-      <Popover.Trigger asChild>
-        <button
-          type="button"
-          className={styles.trigger}
-          aria-label="Select Model"
-          disabled={disabled}
-        >
-          <span className={styles.triggerLabel}>{trigger.label}</span>
-          {trigger.cost && (
-            <span className={styles.cost} aria-label="relative cost">
-              {trigger.cost}
-            </span>
-          )}
-          <ChevronDownIcon
-            className={styles.chevron}
-            width="0.85em"
-            height="0.85em"
-            aria-hidden
-          />
-        </button>
-      </Popover.Trigger>
+      <Tooltip text="Select Model">
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            className={styles.trigger}
+            aria-label="Select Model"
+            disabled={disabled}
+          >
+            <span className={styles.triggerLabel}>{trigger.label}</span>
+            {trigger.cost && (
+              <span className={styles.cost} aria-label="relative cost">
+                {trigger.cost}
+              </span>
+            )}
+            <ChevronDownIcon
+              className={styles.chevron}
+              width="0.85em"
+              height="0.85em"
+              aria-hidden
+            />
+          </button>
+        </Popover.Trigger>
+      </Tooltip>
       <Popover.Portal>
         <Popover.Content
           className={styles.content}

@@ -1,0 +1,225 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+/* Quiet chips: they sit under the message box and should not compete
+   with the model picker and Send button above them. */
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  max-width: 100%;
+  padding: var(--spacing-1) var(--spacing-3);
+  border: 1px solid transparent;
+  border-radius: var(--border-radius);
+  background: transparent;
+  color: var(--color-layer2-fg-dim);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--color-button-bg-hover);
+    color: var(--color-layer2-fg);
+  }
+
+  &:focus-visible {
+    outline: var(--border-input-focused);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  &[data-state="open"] {
+    border-color: var(--color-button-border);
+    color: var(--color-layer2-fg);
+  }
+
+  &[data-state="open"] .chevron {
+    transform: rotate(180deg);
+  }
+}
+
+.trigger-value {
+  white-space: nowrap;
+}
+
+.chevron {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+
+.content {
+  z-index: 1000;
+  width: 280px;
+  max-width: calc(100vw - 16px);
+  max-height: min(420px, var(--radix-popover-content-available-height));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  background-color: var(--color-layer3-bg);
+  border: var(--border-layer3);
+  border-radius: var(--border-radius);
+  padding: var(--spacing-2);
+  box-shadow: var(--shadow-small);
+  color: var(--color-layer3-fg);
+}
+
+.title {
+  padding: var(--spacing-1) var(--spacing-2);
+  font-weight: bold;
+  color: var(--color-layer3-fg-dim);
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-2);
+  width: 100%;
+  padding: var(--spacing-2);
+  border: none;
+  border-radius: var(--border-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-button-bg-hover);
+  }
+
+  &:focus-visible {
+    outline: var(--border-input-focused);
+  }
+}
+
+.option-selected .option-label {
+  color: var(--color-accent);
+  font-weight: bold;
+}
+
+.check {
+  flex: none;
+  display: inline-flex;
+  width: 0.85em;
+  padding-top: 0.2em;
+  color: var(--color-accent);
+}
+
+.option-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+}
+
+.option-description,
+.note {
+  color: var(--color-layer3-fg-dim);
+}
+
+.note {
+  margin: var(--spacing-1) 0 0;
+  padding: var(--spacing-1) var(--spacing-2);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--spacing-2) var(--spacing-4);
+  margin: 0;
+  padding: var(--spacing-1) var(--spacing-2);
+
+  & dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.sub {
+  padding-left: var(--spacing-5);
+  color: var(--color-layer3-fg-dim);
+}
+
+.more-info {
+  align-self: flex-start;
+  margin: var(--spacing-1) var(--spacing-2) var(--spacing-1);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--border-input-focused);
+  }
+}
+
+/* Usage details dialog */
+.modal-lead {
+  margin: 0 0 var(--spacing-4);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+
+  & caption {
+    text-align: left;
+    font-weight: bold;
+    padding-bottom: var(--spacing-3);
+  }
+
+  & th,
+  & td {
+    padding: var(--spacing-2) var(--spacing-3);
+    border-bottom: 1px solid var(--color-layer2-border);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  & th[scope="row"],
+  & thead th:first-child {
+    text-align: left;
+  }
+
+  & thead th {
+    color: var(--color-layer2-fg-dim);
+    font-weight: normal;
+  }
+
+  & tfoot th,
+  & tfoot td {
+    font-weight: bold;
+    border-bottom: none;
+  }
+}
+
+.provider-tag {
+  margin-left: var(--spacing-2);
+  color: var(--color-layer2-fg-dim);
+  font-weight: normal;
+}
+
+/* Same text size as the rest of the chat (accessibility) */
+.trigger,
+.content {
+  font-size: var(--font-size-medium);
+}
+
+:where(.content) :where(button, input) {
+  font-size: inherit;
+}

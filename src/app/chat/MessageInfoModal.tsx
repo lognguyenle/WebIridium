@@ -4,6 +4,7 @@ import { AVAILABLE_MODELS, type ProviderId } from "@/globals/chat";
 import { PROVIDER_META } from "./providerMeta";
 import InfoIcon from "@/assets/icons/InfoIcon.svg?react";
 import CrossIcon from "@/assets/icons/CrossIcon.svg?react";
+import { Tooltip } from "@/components/Tooltip";
 import ChevronDownIcon from "@/assets/icons/ChevronDownIcon.svg?react";
 import styles from "../ChatPanel.module.css";
 import { formatMessageDate, type Message } from "./types";
@@ -104,15 +105,16 @@ export const MessageInfoModal = ({
             <InfoIcon width="1.1em" height="1.1em" aria-hidden />
             <span id="message-info-title">Message Information</span>
           </div>
-          <button
-            type="button"
-            className={styles.infoModalCloseBtn}
-            onClick={onClose}
-            aria-label="Close message information dialog"
-            title="Close"
-          >
-            <CrossIcon width="0.85em" height="0.85em" aria-hidden />
-          </button>
+          <Tooltip text="Close">
+            <button
+              type="button"
+              className={styles.infoModalCloseBtn}
+              onClick={onClose}
+              aria-label="Close message information dialog"
+            >
+              <CrossIcon width="0.85em" height="0.85em" aria-hidden />
+            </button>
+          </Tooltip>
         </div>
 
         <div className={styles.infoModalBody}>

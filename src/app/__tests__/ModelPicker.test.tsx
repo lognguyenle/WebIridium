@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ModelPicker from "../chat/ModelPicker";
 import { AVAILABLE_MODELS } from "@/globals/chat";
+import { TooltipProvider } from "@/components/Tooltip";
 
 const openAiCount = AVAILABLE_MODELS.filter(
   (m) => m.provider === "openai",
@@ -16,12 +17,14 @@ const renderPicker = (
 ) => {
   const onChange = vi.fn();
   render(
-    <ModelPicker
-      model="gpt-6.1-terra"
-      onChange={onChange}
-      hasKey={{ openai: true, anthropic: false, google: false }}
-      {...overrides}
-    />,
+    <TooltipProvider>
+      <ModelPicker
+        model="gpt-6.1-terra"
+        onChange={onChange}
+        hasKey={{ openai: true, anthropic: false, google: false }}
+        {...overrides}
+      />
+    </TooltipProvider>,
   );
   return { onChange };
 };

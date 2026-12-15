@@ -72,6 +72,8 @@ export interface UseChatEngineOptions {
   apiKeys: ApiKeys;
   systemPrompt: string;
   maxOutputTokens?: OrchestratorParams["maxOutputTokens"];
+  /** Most model rounds one reply may take; null = no limit. */
+  maxRounds?: number | null;
   confirmToolActions: boolean;
   toolContext: Parameters<typeof assembleAgentSystemPrompt>[0];
   onSaveConversation: (messages: Message[]) => void;
@@ -83,6 +85,7 @@ export const useChatEngine = ({
   apiKeys,
   systemPrompt,
   maxOutputTokens,
+  maxRounds,
   confirmToolActions,
   toolContext,
   onSaveConversation,
@@ -290,6 +293,7 @@ export const useChatEngine = ({
           includeModelContext: true,
         },
         maxOutputTokens,
+        maxTurns: maxRounds === null ? Infinity : maxRounds,
         signal: controller.signal,
         onReplyText: (text) => {
           stream.text = text;

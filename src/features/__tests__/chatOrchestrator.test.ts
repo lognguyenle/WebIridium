@@ -986,6 +986,20 @@ describe("executeHarnessTurn multi-turn action orchestration", () => {
       expect(result.reply).toContain("No actions were completed");
     });
 
+    it("should allow 10 rounds by default", async () => {
+      mockFetchSequence([claudeToolUse("made_up_tool")]);
+
+      const result = await executeHarnessTurn({
+        model: "claude-sonnet-4-6",
+        claudeApiKey: "k",
+        messages: [{ role: "user", text: "do it" }],
+        tools: [],
+        context: mockContext,
+      });
+
+      expect(result.executedTools).toHaveLength(10);
+    });
+
     it("should answer an unknown tool call with a function_call_output (OpenAI)", async () => {
       const bodies = mockFetchSequence([
         {
